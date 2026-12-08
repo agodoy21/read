@@ -11,6 +11,8 @@
   {% if not running and read < total %}
   <form method="post" action="/reviews/{{ document.id }}/run" data-working="Starting…"><button class="primary">Run {{ total - read }} unassessed</button></form>
   {% endif %}
+  {#- The whole document she is answering, over the page she is on, open at the row she is reading. -#}
+  <a class="button" target="page" href="/documents/{{ document.id }}/pages{% if current %}?page={{ current.requirement.source.page }}&quote={{ current.requirement.source.quote|urlencode }}{% endif %}">{{ icon('page') }} {{ 'View the Guide' if guide else 'View the questionnaire' }}</a>
   <a class="button" href="/reviews/{{ document.id }}/export">{{ icon('export') }} Export</a>
 {% endblock %}
 {% block crumbs %}<a href="/">readiness</a> / {% if guide %}<a href="/guides">guides</a> / <a href="/guides/{{ document.id }}">{{ guide.short_name }}</a> / <b>check against policies</b>{% else %}<a href="/reviews">questionnaires</a> / <b>{{ document.name }}</b>{% endif %}{% endblock %}
@@ -54,7 +56,7 @@
   <ol class="rows {{ 'long' if guide }}">
     {% for row in rows %}
     <li class="{{ 'here' if current and row.requirement.id == current.requirement.id }}">
-      <a href="?filter={{ filter }}&row={{ row.requirement.id }}" title="{{ row.requirement.label }}: {{ row.status }}">
+      <a href="?filter={{ filter }}&row={{ row.requirement.id }}" aria-label="{{ row.requirement.label }}: {{ row.status }}">
         <span class="label">{{ row.requirement.label or loop.index }}</span>
         <i class="dot {{ row.key }}"></i><span class="what">{{ row.status }}</span>
       </a>
@@ -178,7 +180,15 @@
     <h3>History</h3>
     <ul class="history">
       {% for d in current.decisions|reverse %}
-      <li>{{ d.decided_at.strftime('%d %b %Y %H:%M') }} · <b>{{ verdicts[d.verdict] }}</b>{% if d.note %} · {{ d.note }}{% endif %}</li>
+      <li>{{ d.decided_at.strftime('%d %b %Y %H:%M') }} · <b>{{ verdicts[d.verdict] }}</b>{% if d.note %} · {{ d.note }}{% endif %}
+        {% if d.evidence %}
+        <blockquote class="{{ 'conflict' if d.verdict.value == 'conflict' else 'evidence' }}">“{{ d.evidence.quote }}”
+          <footer>{{ 'The sentence you say conflicts' if d.verdict.value == 'conflict' else 'Your evidence' }} · {{ cite(d.evidence) }} ·
+            <a href="/documents/{{ d.evidence.document_id }}/pages/{{ d.evidence.page }}?quote={{ d.evidence.quote|urlencode }}" target="page">Open</a></footer>
+        </blockquote>
+        {% elif d.cited %}
+        <p class="cited">You cited {{ d.cited }}. It was not found word for word on a page, so it cannot be opened.</p>
+        {% endif %}</li>
       {% endfor %}
     </ul>
     {% endif %}
@@ -193,7 +203,103 @@
 </div>
 {% endif %}
 
+{#- A decision that differs from what the tool found is asked for its reason, once, before it is saved.
+    Everything in it is optional, and a button pressed without scripts still saves the decision as it always did. -#}
+<dialog id="evidence" aria-labelledby="evidence-title">
+  <form method="post" class="ask">
+    <header>
+      <h2 id="evidence-title"></h2>
+      <button type="button" class="close" data-close aria-label="Close">{{ icon('close') }}</button>
+    </header>
+    <p class="meta" data-says></p>
+    <input type="hidden" name="verdict"><input type="hidden" name="filter" value="{{ filter }}"><input type="hidden" name="view" value="{{ view }}">
+    <div class="proof" data-proof>
+      <label>Search the policies
+        <input type="search" data-find placeholder="A few words of the sentence, such as: election within 24 hours" autocomplete="off"></label>
+      <ol class="found" data-found></ol>
+      <label>Policy
+        <input name="policy" list="policy-names" placeholder="Number or title, such as GG.1503" autocomplete="off"></label>
+      <datalist id="policy-names"></datalist>
+      <label><span data-sentence></span>
+        <textarea name="quote" rows="4" placeholder="Paste the sentence from the policy. It is looked for on the page, so it can be opened later."></textarea></label>
+    </div>
+    <label>Note
+      <input name="note" autocomplete="off"></label>
+    <footer>
+      <span class="meta">All of this is optional.</span>
+      <button type="button" data-close>Cancel</button>
+      <button class="primary">Save decision</button>
+    </footer>
+  </form>
+</dialog>
+
 <script>
+  // Pressing anything but Accept asks what she found, in one dialog whose words fit the decision she is making.
+  {
+    const dialog = document.getElementById('evidence'), form = dialog.querySelector('form'), field = (name) => form.querySelector(`[name="${name}"]`);
+    const [find, found, proof] = ['[data-find]', '[data-found]', '[data-proof]'].map((part) => form.querySelector(part));
+    const ASKS = {
+      met: ['Evidence found', 'Which sentence proves it? Search the policies or paste it.', 'The sentence that proves it', 'Note (optional)'],
+      partial: ['Partly found', 'Which sentence proves part of it, and what is missing?', 'The sentence that proves part of it', 'What is missing'],
+      conflict: ['Conflict', 'Which sentence contradicts the requirement?', 'The sentence that conflicts', 'How it conflicts'],
+      not_found: ['Not found', 'Why is what the tool found not enough?', '', 'Why (optional)'],
+    };
+    let listed = false;
+    document.querySelectorAll('.decide button[name="verdict"]:not(#accept)').forEach((button) =>
+      button.addEventListener('click', async (event) => {
+        event.preventDefault();
+        const [title, says, sentence, note] = ASKS[button.value], decide = button.form;
+        form.action = decide.action;
+        dialog.querySelector('h2').textContent = title;
+        form.querySelector('[data-says]').textContent = says;
+        form.querySelector('[data-sentence]').textContent = sentence;
+        field('verdict').value = button.value;
+        field('note').value = decide.querySelector('[name="note"]').value;  // a note already typed comes along
+        field('note').placeholder = note;
+        proof.hidden = !sentence;
+        dialog.showModal();
+        (sentence ? find : field('note')).focus();
+        if (listed) return;
+        listed = true;
+        try {
+          const { names } = await (await fetch('/policy-names')).json();
+          document.getElementById('policy-names').replaceChildren(...names.map((name) => Object.assign(document.createElement('option'), { value: name })));
+        } catch { listed = false; }  // she can still type the number
+      }));
+
+    // A few words bring up the sentences that hold them. Picking one fills in the policy and the sentence.
+    let waiting;
+    const search = async () => {
+      const words = find.value.trim();
+      if (words.length < 3) return found.replaceChildren();
+      let hits = [];
+      try { hits = (await (await fetch(`/commitments/find?q=${encodeURIComponent(words)}`)).json()).found; } catch { return; }
+      if (words !== find.value.trim()) return;  // she has typed on; a later answer is coming
+      found.replaceChildren(...hits.map((hit) => {
+        const row = document.createElement('li'), pick = document.createElement('button'), where = document.createElement('b'), text = document.createElement('span');
+        pick.type = 'button'; where.textContent = `${hit.number}, page ${hit.page}`; text.textContent = hit.text;
+        pick.append(where, text);
+        pick.addEventListener('click', () => {
+          field('policy').value = `${hit.number} · ${hit.title}`;
+          field('quote').value = hit.text;
+          found.replaceChildren(); find.value = '';
+          field('note').focus();
+        });
+        row.append(pick);
+        return row;
+      }));
+      if (!hits.length) found.replaceChildren(Object.assign(document.createElement('li'), { className: 'meta', textContent: 'No sentence in the policies has those words.' }));
+    };
+    find.addEventListener('input', () => { clearTimeout(waiting); waiting = setTimeout(search, 220); });
+    find.addEventListener('keydown', (event) => { if (event.key === 'Enter') event.preventDefault(); });  // Enter in the search must not save
+    dialog.addEventListener('close', () => { found.replaceChildren(); find.value = ''; });
+  }
+
+  // The rail opens with the open row in view, so moving on with J and K never loses the place in a long list.
+  {
+    const rail = document.querySelector('.review .rows'), here = rail?.querySelector('.here');
+    if (here) rail.scrollTop = here.offsetTop - rail.clientHeight / 2;
+  }
   document.addEventListener('keydown', (event) => {
     if (event.target.matches('input, textarea, select') || event.metaKey || event.ctrlKey || event.altKey) return;
     const target = { j: 'next', k: 'prev', a: 'accept' }[event.key.toLowerCase()];

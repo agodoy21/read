@@ -310,6 +310,7 @@
         const file = cited.querySelector('.hero-actions a');
         if (file) { pdf.href = file.href; pdf.hidden = false; }
         sheet.append(...cited.querySelectorAll('main > section'));
+        sheet.scrollTop = 0;
         sheet.querySelector('mark')?.scrollIntoView({ block: 'center' });
       } catch {
         location.assign(link.href);  // the plain way still works

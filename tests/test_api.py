@@ -329,3 +329,61 @@ def test_the_tray_keeps_its_styles_to_itself():
     tray = styles[styles.index("/* Work under way: one small tray") :]
     selectors = [line.split("{")[0] for line in tray.splitlines() if "{" in line and not line.lstrip().startswith(("@", "/*", "font-size", "from", "50%"))]
     assert selectors and all(part.strip().startswith(".activity") for selector in selectors for part in selector.split(","))
+
+
+def test_the_whole_questionnaire_opens_over_the_review_with_the_open_question_marked(client, store):
+    review = client.get(f"/reviews/{FORM_ID}?row=demo-q2").text
+    link = re.search(r'<a class="button" target="page" href="([^"]+)">', review).group(1).replace("&amp;", "&")
+    assert link.startswith(f"/documents/{FORM_ID}/pages?page=") and "View the questionnaire" in review  # target="page" opens it in the viewer
+
+    form = store.document(FORM_ID)
+    whole = client.get(f"/documents/{FORM_ID}/pages").text
+    assert whole.count('<pre class="page">') == len(form.pages) and "<mark" not in whole and f"Page 1 of {len(form.pages)}" in whole
+    assert client.get("/documents/nothing/pages").status_code == 404
+
+    spread = Document("spread", "spread.pdf", ("First page.", "Does the P&P state that\nhospice is covered?  Yes or no."))
+    store.save_document(spread)
+    marked = client.get("/documents/spread/pages?page=2&quote=Does the P%26P state that hospice is covered?").text
+    assert '<mark id="quote">Does the P&amp;P state that\nhospice is covered?</mark>' in marked  # found across the line break, marked as the page has it
+    assert "The sentence is marked on page 2" in marked and marked.count("<mark") == 1
+
+
+SENTENCE = "shall respond to a hospice referral from a Hospice Provider within twenty-four (24) hours"
+
+
+def test_a_decision_that_differs_from_the_tool_can_carry_her_own_evidence_proved_on_the_page(client, store):
+    review = client.get(f"/reviews/{FORM_ID}?row=demo-q3").text
+    assert '<dialog id="evidence"' in review and "fetch('/policy-names')" in review and "All of this is optional." in review
+
+    url = f"/reviews/{FORM_ID}/rows/demo-q3/decision"
+    client.post(
+        url,
+        data={"verdict": "met", "policy": "EX.100 · Hospice Coverage", "quote": "shall respond to a hospice  referral from a\nHospice Provider within twenty-four (24) hours", "note": "it is in B"},
+    )
+    (decision,) = store.decisions("demo-q3")
+    assert decision.cited == "" and decision.evidence.page == 1 and decision.evidence.quote.startswith("shall respond to a hospice referral")  # found on the page, in the page's own wording
+    page = client.get(f"/reviews/{FORM_ID}?row=demo-q3").text
+    assert "Your evidence" in page and "EX.100, page 1" in page and f"/documents/{decision.evidence.document_id}/pages/1?quote=" in page
+
+    client.post(url, data={"verdict": "conflict", "quote": SENTENCE})  # no policy named: the sentence is searched for
+    assert store.decisions("demo-q3")[-1].evidence.document_id == decision.evidence.document_id
+    assert "The sentence you say conflicts" in client.get(f"/reviews/{FORM_ID}?row=demo-q3").text
+
+
+def test_evidence_she_offers_that_is_on_no_page_is_kept_as_her_words_and_said_to_be_unproven(client, store):
+    url = f"/reviews/{FORM_ID}/rows/demo-q3/decision"
+    client.post(url, data={"verdict": "partial", "policy": "EX.100", "quote": "The plan answers every referral within one hour."})
+    decision = store.decisions("demo-q3")[-1]
+    assert decision.evidence is None and decision.cited == "EX.100 “The plan answers every referral within one hour.”"
+    assert "It was not found word for word on a page" in client.get(f"/reviews/{FORM_ID}?row=demo-q3").text
+
+    client.post(url, data={"verdict": "met"})  # nothing offered: a decision as before
+    plain = store.decisions("demo-q3")[-1]
+    assert plain.evidence is None and plain.cited == "" and len(store.decisions("demo-q3")) == 2
+
+
+def test_the_dialog_can_name_a_policy_and_find_a_sentence(client):
+    assert client.get("/policy-names").json() == {"names": ["EX.100 · Hospice Coverage", "EX.200 · Member Notices"]}
+    found = client.get("/commitments/find?q=hospice referral twenty-four hours").json()["found"]
+    assert found[0]["number"] == "EX.100" and found[0]["page"] == 1 and "twenty-four (24)" in found[0]["text"]
+    assert client.get("/commitments/find?q=").json() == {"found": []} and client.get("/commitments/find?q=zebra crossing").json() == {"found": []}

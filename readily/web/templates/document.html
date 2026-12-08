@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% set name = document.policy.number if document.policy else document.name %}
+{% block title %}{{ name }} · Readily{% endblock %}
+{% block icon %}{{ icon('page') }}{% endblock %}
+{% block heading %}{{ name }}{% if document.policy %} · {{ document.policy.title }}{% endif %}{% endblock %}
+{% block sub %}{{ sheets|length }} {{ 'page' if sheets|length == 1 else 'pages' }}, as extracted{% if marked %}. The sentence is marked on page {{ marked }}{% endif %}.{% endblock %}
+{% block actions %}
+  {% if has_file %}<a class="button" href="/documents/{{ document.id }}/file" target="_blank">Open the PDF</a>{% endif %}
+{% endblock %}
+{% block main %}
+{% for number, parts in sheets %}
+<section class="card" id="page-{{ number }}">
+  <header class="sheet-head">Page {{ number }} of {{ sheets|length }}</header>
+  <pre class="page">{{ parts[0] }}{% if parts[1] %}<mark id="quote">{{ parts[1] }}</mark>{% endif %}{{ parts[2] }}</pre>
+</section>
+{% endfor %}
+<script>document.getElementById('quote')?.scrollIntoView({ block: 'center' });</script>
+{% endblock %}

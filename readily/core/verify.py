@@ -64,3 +64,15 @@ def _squash(text: str) -> tuple[str, list[int]]:
                 chars.append(folded)
                 offsets.append(index)
     return "".join(chars), offsets
+
+
+def locate(sentence: str, documents: Iterable[Document]) -> Citation | None:
+    """Where a sentence stands, in the first of these documents that has it: the page, and the page's own wording.
+
+    This is how evidence a person offers is held to the same rule as evidence a model offers.
+    """
+    for document in documents:
+        for number, text in enumerate(document.pages, start=1):
+            if found := find_ignoring_layout(sentence, text):
+                return Citation(document.id, number, found)
+    return None

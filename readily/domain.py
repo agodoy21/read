@@ -139,3 +139,5 @@ class Decision:
     verdict: Verdict
     note: str
     decided_at: datetime
+    evidence: Citation | None = None  # the sentence she offered for it, when code found that sentence on a page
+    cited: str = ""  # what she pointed at when no page could prove it: a policy, a sentence, or both. Kept as she gave it

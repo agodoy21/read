@@ -118,6 +118,14 @@ def add_commitment_routes(app: FastAPI, pages: Jinja2Templates, store: Store, da
             },
         )
 
+    @app.get("/commitments/find", include_in_schema=False)
+    def find(q: str = ""):
+        """The few sentences that best match her words, for picking one as evidence. The same search as the page below."""
+        match = KeywordRetriever(store).match_expression(q)
+        best = [c for c in by_coverage(store.search_commitments(match, 60), q) if store.is_current(c.document_id)][:8] if match else []
+        policies = {c.document_id: store.document(c.document_id).policy for c in best}
+        return {"found": [{"number": policies[c.document_id].number, "title": policies[c.document_id].title, "page": c.page, "text": c.text} for c in best]}
+
     @app.get("/commitments")
     def search_page(request: Request, q: str = "", kind: str = "all", programs: str = "medi-cal"):
         """Find what the policies say: sentences back, most relevant first, each with its policy and page."""

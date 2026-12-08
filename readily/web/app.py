@@ -34,6 +34,7 @@ from readily.core.review import ComplianceReview, assess_all
 from readily.core.screen import FormScreen, Refused
 from readily.core.search import Glossary, KeywordRetriever, PinnedPolicies, likely_policies
 from readily.core.sources import Extraction, QuestionnaireParser
+from readily.core.verify import find_ignoring_layout, locate
 from readily.domain import Citation, Decision, Document, Finding, Guide, PolicyHeader, Requirement, Verdict
 from readily.errors import ReadilyError, report, said
 from readily.infra.store import Store
@@ -484,15 +485,47 @@ def create_app(
             },
         )
 
+    def offered(policy: str, sentence: str) -> tuple[Citation | None, str]:
+        """What she offers with a decision that differs from the tool's: a policy, a sentence, or both.
+
+        The sentence is looked for in the policy she names, or, with none named, in the policies a search for its
+        words brings up. Found, it is a citation like any other, on its page and in the page's own wording.
+        Not found, her words are kept as she gave them and are said to be unproven. The decision is hers either way.
+        """
+        number = policy.split(" · ")[0].strip()
+        named = PinnedPolicies(store, [number]).documents() if number else []
+        if sentence and not named:
+            match = KeywordRetriever(store).match_expression(sentence)
+            near = dict.fromkeys(c.document_id for c in store.search_commitments(match, 40)) if match else ()
+            named = [document for document in map(store.document, near) if document and store.is_current(document.id)]
+        if found := locate(sentence, named) if sentence else None:
+            return found, ""
+        return None, " ".join(part for part in (number, f"“{sentence}”" if sentence else "") if part)
+
+    @app.get("/policy-names", include_in_schema=False)
+    def policy_names():
+        """Every current policy as "number · title", for the box where she names one."""
+        return {"names": remembered("policy names", lambda: [f"{d.policy.number} · {d.policy.title}" for d in library.current()])}
+
     @app.post("/reviews/{document_id}/run")
     def run(document_id: str):
         runs.start(document_id)
         return RedirectResponse(f"/reviews/{document_id}", 303)
 
     @app.post("/reviews/{document_id}/rows/{requirement_id}/decision")
-    def decide(document_id: str, requirement_id: str, verdict: Verdict = Form(), note: str = Form(""), filter: str = Form("all"), view: str = Form("decide")):
-        """Record her decision, then show what comes next: the next row to decide, or the summary once none is left."""
-        store.record_decision(Decision(requirement_id, verdict, note.strip(), datetime.now(UTC)))
+    def decide(
+        document_id: str,
+        requirement_id: str,
+        verdict: Verdict = Form(),
+        note: str = Form(""),
+        filter: str = Form("all"),
+        view: str = Form("decide"),
+        policy: str = Form(""),
+        quote: str = Form(""),
+    ):
+        """Record her decision, with any evidence she offers, then show what comes next: the next row to decide, or the summary once none is left."""
+        evidence, cited = offered(policy.strip(), " ".join(quote.split()))
+        store.record_decision(Decision(requirement_id, verdict, note.strip(), datetime.now(UTC), evidence, cited))
         here = f"/reviews/{document_id}"
         if view == "summary":  # a decision changed in the summary stays in view
             return RedirectResponse(f"{here}?row={requirement_id}", 303)
@@ -527,6 +560,20 @@ def create_app(
                 "has_file": file_of(data, document) is not None,
             },
         )
+
+    @app.get("/documents/{document_id}/pages")
+    def whole(request: Request, document_id: str, quote: str = "", page: int = 0):
+        """A whole document, page after page, as extracted. A sentence asked for is marked where it stands."""
+        document = store.document(document_id)
+        if document is None:
+            raise HTTPException(404, "no such document")
+        sheets, marked = [], 0
+        for number, text in enumerate(document.pages, start=1):
+            # The page's own wording of the sentence, line breaks and all, so it can be marked exactly.
+            found = find_ignoring_layout(quote, text) if quote and not marked and page in (0, number) else None
+            marked = number if found else marked
+            sheets.append((number, split_at(text, found or "")))
+        return pages.TemplateResponse(request, "document.html", {"document": document, "sheets": sheets, "marked": marked, "has_file": file_of(data, document) is not None})
 
     @app.get("/documents/{document_id}/file")
     def file(document_id: str):
