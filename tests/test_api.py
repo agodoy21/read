@@ -47,6 +47,9 @@ def test_home_lists_the_library_and_the_review(client):
     assert "<title>Readily · Every answer, proven on the page</title>" in page
     assert "Demo hospice form (APL 99-001)" in page and "5 rows · 0 decided" in words(page)
     assert 'data-href="/policies"' in page and 'data-href="/guides"' in page  # each card leads to its list
+    said = words(page)  # the picture of how the work fits together, with the real counts
+    assert "DHCS requires 0 Guides and letters" in said and "Your policies prove it 2 policies" in said
+    assert "DHCS asks 5 questions 0 decided · 1 questionnaire" in said and "checked against" in said and "answered from" in said
     assert 'data-tip="Only policies marked Medi-Cal are searched for evidence.' in page
 
 

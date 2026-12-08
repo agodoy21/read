@@ -7,6 +7,44 @@
 {% block main %}
 {% if note %}<p class="note">{{ note }}</p>{% endif %}
 
+{#- How the work fits together. What DHCS requires comes in from the left, what DHCS asks from the right,
+    and both are settled in the same place: the plan's own policies. Every station is the way in to its section. -#}
+{% set asked = namespace(questions=0, decided=0) %}
+{% for document, total, decided in reviews %}{% set asked.questions = asked.questions + total %}{% set asked.decided = asked.decided + decided %}{% endfor %}
+<nav class="flow" aria-label="How the work fits together">
+  <a class="station" href="/guides">
+    <span class="role">DHCS requires</span>
+    <b class="count">{{ guides.guides }}</b>
+    <span class="what">{{ 'Guide or letter' if guides.guides == 1 else 'Guides and letters' }}</span>
+    <span class="fine">{{ 'Narrative, not a checklist' if guides.guides else 'Add one to begin' }}</span>
+  </a>
+  <span class="link" aria-hidden="true"><i>read into</i><span class="arrow"></span></span>
+  <a class="station" href="/obligations">
+    <span class="role">The plan must do</span>
+    <b class="count">{{ guides.plan }}</b>
+    <span class="what">{{ 'obligation' if guides.plan == 1 else 'obligations' }}</span>
+    <span class="fine">{{ guides.checked }} checked{% if guides.todo %} · <span class="state partial">{{ guides.todo }} to write or update</span>{% endif %}</span>
+    {% if guides.plan %}
+    <span class="line thin">{% for key, name, count in guides.stands if count %}<span class="{{ key }}" style="flex-grow: {{ count }}"></span>{% endfor %}</span>
+    {% endif %}
+  </a>
+  <span class="link" aria-hidden="true"><i>checked against</i><span class="arrow"></span></span>
+  <a class="station proof" href="/policies">
+    <span class="role">Your policies prove it</span>
+    <b class="count">{{ policies }}</b>
+    <span class="what">{{ 'policy' if policies == 1 else 'policies' }}</span>
+    <span class="fine">{{ medi_cal }} searched for evidence</span>
+  </a>
+  <span class="link back" aria-hidden="true"><i>answered from</i><span class="arrow"></span></span>
+  <a class="station" href="{{ '/reviews/' ~ reviews[0][0].id if reviews|length == 1 else '#your-reviews' }}">
+    <span class="role">DHCS asks</span>
+    <b class="count">{{ asked.questions }}</b>
+    <span class="what">{{ 'question' if asked.questions == 1 else 'questions' }}</span>
+    <span class="fine">{% if reviews %}{{ asked.decided }} decided · {{ reviews|length }} {{ 'questionnaire' if reviews|length == 1 else 'questionnaires' }}{% else %}No questionnaire yet{% endif %}</span>
+  </a>
+</nav>
+<p class="flow-says">Both roads end at your policies. Close the gaps on the left now, and the questionnaire on the right is already answered when it arrives.</p>
+
 <section class="card leads" data-href="/policies">
   <header class="card-head">
     <div class="grow">
@@ -75,7 +113,7 @@
   </form>
 </section>
 
-<section class="card">
+<section class="card" id="your-reviews">
   <header class="card-head">
     <div>
       <h2>Your reviews</h2>
