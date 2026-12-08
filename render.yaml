@@ -18,7 +18,7 @@ services:
       name: readily
       mountPath: /var/readily
       sizeGB: 1
-    # No password is asked for. To ask for one, add READILY_PASSWORD on the service's Environment page.
+    # There is no sign-in: anyone with the service's address can use it.
     envVars:
       - key: READILY_HOME  # the database and data/ live on the disk
         value: /var/readily

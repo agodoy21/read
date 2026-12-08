@@ -11,7 +11,7 @@ It is built for someone who would rather be slow than wrong: **the tool never st
 | Status | Working prototype. The form check runs end to end from the command line and the web pages. Guide extraction runs from the command line |
 | Stack | Python 3.12, `uv`, SQLite, FastAPI with server-rendered pages. No front-end build |
 | Model | One language model behind a single interface, used to split requirements and to propose quotes. It never names a verdict |
-| Tests | 189, none of which calls a real model |
+| Tests | 187, none of which calls a real model |
 
 ---
 
@@ -271,7 +271,7 @@ data/trials/
 | Build | Render's Python runtime, `uv sync --locked --no-dev` | The same lock file the checks use. No image to maintain |
 | Start | `python -m readily serve --host 0.0.0.0 --port $PORT` | The same command as on a laptop, with two options |
 | What is kept | `READILY_HOME=/var/readily`, on the disk | The database and `data/` survive every deploy and restart |
-| A password, if wanted | `READILY_PASSWORD`, added on the service's Environment page | Off by default: anyone with the address can read the policies and spend the model key. Setting it makes the browser ask for it, with any name |
+| Sign-in | None | Anyone with the service's address can read the policies and spend the model key. Keep the address private |
 | The log | Standard error, one line each; `READILY_LOG` sets how much | Render collects it as it is. A fault shown to her carries a reference that finds it in the log |
 | Health | `/healthz` | Open, says nothing about the data, and answers only if the database does |
 | Deploys | After the `checks` workflow passes on `main` | A commit that fails its tests is never served |
@@ -359,7 +359,6 @@ readily/
     guides.py     the routes for Guides, letters and obligations
     commitments.py  the routes for one policy and for the search across all of them
     remembered.py  a counted view, kept until the database changes
-    gate.py       one password for the whole app, when READILY_PASSWORD is set
     errors.py     the page for what is not there, and the last stop for a fault: logged once, shown as a reference
     templates/    the pages
     static/       one stylesheet and the logo
@@ -411,7 +410,7 @@ Documents and requirements are identified by content hashes. "Has this changed?"
 uv run pytest
 ```
 
-189 tests pass; three of them run on the real files and are skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
+187 tests pass; three of them run on the real files and are skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
 
 The tests that matter most:
 
@@ -557,7 +556,7 @@ Measured on one sample library and one form, on 7 Dec 2026. These are small samp
 - **Guides are not yet checked against the policies**, and are not in the web pages.
 - **The filled PDF form** is not built; the export is the CSV gap list.
 - **Scanned PDFs** are not supported. The sample files all carry text.
-- **One user.** There are no accounts. A server can ask for one shared password (`READILY_PASSWORD`); without it, anyone with the address can use the app.
+- **One user, no sign-in.** There are no accounts and no password. On a server, anyone with the address can use the app.
 
 ## What comes next
 

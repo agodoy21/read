@@ -39,7 +39,6 @@ from readily.errors import ReadilyError, report, said
 from readily.infra.store import Store
 from readily.web.commitments import add_commitment_routes
 from readily.web.errors import add_error_pages
-from readily.web.gate import HEALTH, add_gate
 from readily.web.guides import GuideReader, Readings, add_guide_routes, scopes_of
 from readily.web.remembered import Remembered
 
@@ -185,15 +184,12 @@ def create_app(
     parts: Collection[str] = (),
     workers: int = SETTINGS.review_workers,
     reader: Callable[[], GuideReader] | None = None,
-    password: str | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Readily · Every answer, proven on the page")
     here = Path(__file__).parent
     app.mount("/static", StaticFiles(directory=here / "static"), name="static")
     pages = Jinja2Templates(directory=here / "templates")
     add_error_pages(app, pages)
-    if password:  # added last, so it stands in front of everything else
-        add_gate(app, password)
     library = wiring.library(store)
     library.fill_commitments()  # a library loaded before commitments existed is read into them now; it takes under a second
     # The real reviewer needs a key. Say so before she starts, not after.
@@ -279,7 +275,7 @@ def create_app(
         decisions = store.decisions(before.id) if before else []
         return (store.guide(guide.replaces).edition, decisions[-1].verdict) if decisions else None
 
-    @app.get(HEALTH, include_in_schema=False)
+    @app.get("/healthz", include_in_schema=False)
     def health():
         """For the host: the app is up and its database answers."""
         store.version()

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
 from collections import Counter
 from pathlib import Path
 
@@ -100,7 +99,6 @@ def serve(args: argparse.Namespace, store: Store) -> None:
 
     from readily.web.app import create_app
 
-    password = os.environ.get("READILY_PASSWORD")
-    if args.host not in THIS_MACHINE and not password:  # her choice to make, and worth one line in the log
-        log.warning("serving on %s with no password: anyone with the address can read the policies and spend the model key. Set READILY_PASSWORD to ask for one", args.host)
-    uvicorn.run(create_app(store, parts=args.parts, password=password), host=args.host, port=args.port)
+    if args.host not in THIS_MACHINE:  # there is no sign-in, so this is worth one line in the log
+        log.warning("serving on %s: anyone with the address can read the policies and spend the model key", args.host)
+    uvicorn.run(create_app(store, parts=args.parts), host=args.host, port=args.port)
