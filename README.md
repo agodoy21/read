@@ -11,7 +11,7 @@ It is built for someone who would rather be slow than wrong: **the tool never st
 | Status | Working prototype. The form check runs end to end from the command line and the web pages. Guide extraction runs from the command line |
 | Stack | Python 3.12, `uv`, SQLite, FastAPI with server-rendered pages. No front-end build |
 | Model | One language model behind a single interface, used to split requirements and to propose quotes. It never names a verdict |
-| Tests | 66, none of which calls a real model |
+| Tests | 100, none of which calls a real model |
 
 ---
 
@@ -25,6 +25,7 @@ It is built for someone who would rather be slow than wrong: **the tool never st
 - [Commands](#commands)
 - [Design](#design)
 - [Testing](#testing)
+- [Measuring it](#measuring-it)
 - [Results so far](#results-so-far)
 - [Known limits](#known-limits)
 - [What comes next](#what-comes-next)
@@ -157,6 +158,10 @@ All take `--db <file>` (default `readily.sqlite`).
 | `form <pdf>` | Lists the questions in a Submission Review Form | No |
 | `check <pdf> [--only Q1,Q2] [--pin GG.1503]` | Answers a form's questions from the policies | Yes |
 | `guide <pdf> [--workers 4]` | Lists the obligations in a Policy Guide | Yes |
+| `stats <pdf> [--pin …] [--fresh]` | Runs a form and prints its numbers; no answer key needed | For rows not yet assessed |
+| `labels <pdf> [--tune Q1,Q2]` | Writes a blank answer key for a form, as CSV | No |
+| `evaluate <pdf> <key.csv> [--sealed] [--pin …] [--runs 3] [--fresh]` | Scores the tool against an answer key; `--runs` also reports how steady the answers are | For rows not yet assessed |
+| `judge <pdf> <key.csv> [--tune]` | A second reader checks stored answers that have no label | Yes |
 | `demo` | Adds an invented library and review | No |
 | `serve [--port 8787]` | Opens the web pages | Only to run a review |
 
@@ -182,6 +187,7 @@ readily/
   sources.py    QuestionnaireParser, GuideExtractor, and the check for uncovered "must" sentences
   assess.py     Assessor: one requirement to one Finding
   review.py     ComplianceReview: runs a document, reusing decided findings when that is safe
+  evaluate.py   Labels, Judge, Score, History, Evaluation: measures the tool against an answer key
   model.py      the LanguageModel interface and its one real client
   api.py        the web pages. Thin routes; objects are wired once
   demo.py       an invented library and review
@@ -210,7 +216,7 @@ Documents and requirements are identified by content hashes. "Has this changed?"
 uv run pytest
 ```
 
-66 tests pass; one more runs on a real form and is skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
+100 tests pass; one of them runs on a real form and is skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
 
 The tests that matter most:
 
@@ -222,6 +228,56 @@ The tests that matter most:
 | Library | New, unchanged, newer and older revisions; no passage from a superseded revision is ever returned |
 | Reuse | Unchanged, cited policy revised, library grown |
 | Web pages | A failed row shows as "Could not assess"; decisions are kept as history; the gap list never answers for an undecided row |
+
+## Measuring it
+
+Unit tests prove the rules. They cannot say whether the tool's judgement is good, or whether a change made it better. That is measured against answers a person has written down.
+
+**The answer key** is one CSV, filled in by someone who knows the subject. One line per accepted place; a question with two valid places has two lines. It lives in `data/labels/`, which is ignored.
+
+```csv
+question,split,verdict,policy,page,note
+Q3,tune,met,GG.1503,3,
+Q19,tune,conflict,GG.1503,4,"allows seven days; the regulator says next business day"
+Q41,sealed,not_found,,,
+```
+
+**Two sets, fixed in that file.** `tune` questions are read, argued about and fixed against. `sealed` questions are only counted: a sealed run prints totals, never which questions, and every sealed run is counted in the history.
+
+**Four outcomes,** named for what they cost the analyst:
+
+| Outcome | Meaning | Cost |
+|---|---|---|
+| Agree | Same verdict, and every quote is from a place the labeller accepts | None |
+| Too generous | The tool claims more than the label | A regulatory finding. Must stay at zero |
+| Too strict | The tool claims less than the label | A policy rewritten for nothing |
+| Other place | Same verdict, but a quote from a place the key does not list | A person checks it, and extends the key if the place is valid |
+
+Verdicts are ranked from most to least cautious (conflict, not found, partly found, evidence found). The tool above the label is too generous; below it, too strict.
+
+```bash
+uv run python -m readily labels "data/forms/Regulatory Questionnaire.pdf" --tune Q1,Q2,Q3 > data/labels/hospice.csv
+```
+
+```bash
+uv run python -m readily evaluate "data/forms/Regulatory Questionnaire.pdf" data/labels/hospice.csv --why "baseline"
+```
+
+```bash
+uv run python -m readily evaluate "data/forms/Regulatory Questionnaire.pdf" data/labels/hospice.csv --sealed --why "pin GG.1503" --pin GG.1503
+```
+
+Each run scores the stored answers (or assesses afresh with `--fresh` or `--runs`), never changes a review's findings or decisions, and is appended to `data/eval/history.csv` with the commit, prompt version, model, pinned policies and the reason given in `--why`. The next run is compared with it: what was fixed, what broke.
+
+The working rules:
+
+1. **Too generous never rises.** A change that adds one wrong "found" is reverted, whatever else it gains.
+2. **One change at a time,** with its reason in `--why`.
+3. **The sealed set decides.** The tune set is for finding ideas, not for proof.
+4. **Know the noise first.** Run the tune set twice unchanged before tuning anything.
+5. **Retire the sealed set after about five looks,** and label a new one.
+
+No answer key exists yet for the sample form. Until one does, the figures below are a single reader's impression.
 
 ## Results so far
 
@@ -267,7 +323,7 @@ In order of value to the analyst:
 3. Load the cited letter, and give the model the referenced page with each question.
 4. Check Guide obligations against the policies, starting with sections marked as updated.
 5. Stemming, a searched-scope line on every row, and quotes across a page break.
-6. A labelled set of 20 to 30 questions from someone who knows the subject. Without it, tuning is guesswork.
+6. An answer key for the sample form, written by someone who knows the subject, with the sealed half labelled blind. The scoring code is ready; the labels are not.
 
 ## Data, secrets and brand
 

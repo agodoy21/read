@@ -17,16 +17,24 @@ The web pages (http://127.0.0.1:8787), and an invented library to try them with:
 from __future__ import annotations
 
 import argparse
+import csv
 import os
+import subprocess
+import sys
+import time
 from collections import Counter
 from pathlib import Path
 
+from readily import prompts
 from readily.assess import Assessor
+from readily.evaluate import Consistency, Evaluation, History, Judge, Labels, Outcome, Split, report, report_consistency
+from readily.judge import ModelJudge
 from readily.ingest import POLICY_SECTIONS, PdfLoader, Sectioner
 from readily.library import Library
 from readily.model import ClaudeModel
 from readily.review import ComplianceReview
-from readily.search import Glossary, KeywordRetriever, PinnedPolicies
+from readily.search import Glossary, KeywordRetriever, PinnedPolicies, likely_policies
+from readily.stats import Runs, changes, render, summarise
 from readily.sources import NOT_READ, TABLE, UNVERIFIED, GuideExtractor, QuestionnaireParser
 from readily.store import Store
 from readily.verify import QuoteVerifier
@@ -46,6 +54,26 @@ def main() -> None:
     guide_command = commands.add_parser("guide", help="list the obligations in a policy guide (uses the model)")
     guide_command.add_argument("pdf", type=Path)
     guide_command.add_argument("--workers", type=int, default=4, help="passages read at once")
+    stats_command = commands.add_parser("stats", help="run a form and print its numbers; no answer key needed")
+    stats_command.add_argument("pdf", type=Path)
+    stats_command.add_argument("--pin", help="comma-separated policy numbers to read in full for every question")
+    stats_command.add_argument("--fresh", action="store_true", help="assess every question again, not only the missing ones")
+    stats_command.add_argument("--note", default="", help="a few words on what changed since the last run")
+    labels_command = commands.add_parser("labels", help="write a blank answer key for a form, as CSV")
+    labels_command.add_argument("pdf", type=Path)
+    labels_command.add_argument("--tune", help="comma-separated questions already looked at; the rest are sealed")
+    evaluate_command = commands.add_parser("evaluate", help="score the tool against an answer key (uses the model)")
+    evaluate_command.add_argument("pdf", type=Path)
+    evaluate_command.add_argument("labels", type=Path)
+    evaluate_command.add_argument("--sealed", action="store_true", help="run the sealed set; prints totals only")
+    evaluate_command.add_argument("--pin", help="comma-separated policy numbers to read in full")
+    evaluate_command.add_argument("--why", default="", help="the one change this run is testing")
+    evaluate_command.add_argument("--runs", type=int, default=1, help="assess the set this many times afresh and report how steady the answers are")
+    evaluate_command.add_argument("--fresh", action="store_true", help="assess every question again; by default stored answers are scored")
+    judge_command = commands.add_parser("judge", help="have a second reader check stored answers that have no label (uses the model)")
+    judge_command.add_argument("pdf", type=Path)
+    judge_command.add_argument("labels", type=Path, help="the answer key; only its split column is used")
+    judge_command.add_argument("--tune", action="store_true", help="judge the tune set; the sealed set is the default")
     commands.add_parser("demo", help="add a small invented library and review, to try the web pages")
     serve_command = commands.add_parser("serve", help="open the web pages")
     serve_command.add_argument("--port", type=int, default=8787)
@@ -65,6 +93,16 @@ def main() -> None:
         guide(args.pdf, args.workers, store)
     elif args.command == "check":
         check(args.pdf, set(args.only.split(",")) if args.only else None, args.pin.split(",") if args.pin else [], store)
+    elif args.command == "stats":
+        stats(args.pdf, args.pin.split(",") if args.pin else [], args.fresh, args.note, store)
+    elif args.command == "labels":
+        questions = QuestionnaireParser().requirements(PdfLoader().load(args.pdf)).requirements
+        print(Labels.blank(questions, set(args.tune.split(",")) if args.tune else None), end="")
+    elif args.command == "evaluate":
+        split = Split.SEALED if args.sealed else Split.TUNE
+        evaluate(args.pdf, args.labels, split, args.pin.split(",") if args.pin else [], args.why, args.fresh, args.runs, store)
+    elif args.command == "judge":
+        judge(args.pdf, args.labels, Split.TUNE if args.tune else Split.SEALED, store)
     elif args.command == "demo":
         from readily.demo import seed
 
@@ -109,6 +147,142 @@ def check(pdf: Path, only: set[str] | None, pins: list[str], store: Store) -> No
                 print(f"       ! conflict, {policy.number} p{claim.conflict.page}: \"{quote[:200]}\"")
         for question in finding.term_questions:
             print(f"   ? {question}")
+
+
+def stats(pdf: Path, pins: list[str], fresh: bool, note: str, store: Store) -> None:
+    """Assess whatever is missing, then print the numbers for the whole form and what changed since last time.
+
+    Findings are saved in the same database the web pages read, so the run also appears there as a review.
+    """
+    load_env_file(Path(".env"))
+    form = PdfLoader().load(pdf)
+    extraction = QuestionnaireParser().requirements(form)
+    store.save_document(form)
+    store.save_extraction(form.id, extraction)
+    library = Library(store, Sectioner(keep=POLICY_SECTIONS))
+    pinned = PinnedPolicies(store, pins)
+    if pins:
+        store.save_pins(form.id, [d.policy.number for d in pinned.documents()])
+
+    questions = extraction.requirements
+    findings = {r.label: (store.finding(r.id) or (None,))[0] for r in questions}
+    todo = [r for r in questions if fresh or findings[r.label] is None]
+    failures, pace = [], ""
+    if todo and not os.environ.get("ANTHROPIC_API_KEY"):
+        print(f"{len(todo)} questions are not assessed yet, and no model key is set. Add ANTHROPIC_API_KEY to .env.\n")
+    elif todo:
+        assessor = Assessor(
+            KeywordRetriever(store), ClaudeModel(), QuoteVerifier(store.document), Glossary(store), pinned=pinned.passages()
+        )
+        started = time.monotonic()
+        for done, requirement in enumerate(todo, start=1):
+            print(f"\rassessing {done} of {len(todo)}", end="", file=sys.stderr, flush=True)
+            try:
+                findings[requirement.label] = assessor.assess(requirement)
+                store.save_finding(findings[requirement.label], library.state())
+            except Exception as error:  # one failed question must not stop the run
+                findings[requirement.label] = None
+                failures.append(f"{requirement.label}: {error}")
+        print(file=sys.stderr)
+        pace = f" · {(time.monotonic() - started) / len(todo):.0f} s a question"
+
+    runs = Runs(Path("data/eval/stats"))
+    before = runs.last()
+    verdicts = {question: finding.verdict if finding else None for question, finding in findings.items()}
+    summary = summarise(findings, QuoteVerifier(store.document), lambda document_id: store.document(document_id).policy.number)
+    reading = "reading " + ", ".join(d.policy.number for d in pinned.documents()) + " in full" if pins else "no policy pinned"
+    print(render(summary, f"{form.name} · {reading}{pace}", changes(verdicts, before[0]) if before else None, before[1] if before else ""))
+    for failure in failures:
+        print(f"could not assess {failure}")
+    runs.save(verdicts, note)
+
+
+def evaluate(pdf: Path, key: Path, split: Split, pins: list[str], why: str, fresh: bool, runs: int, store: Store) -> None:
+    """Score one set of labelled questions against the key. Stored answers are used; missing ones are assessed."""
+    load_env_file(Path(".env"))
+    labels = Labels.read(key)
+    questions = QuestionnaireParser().requirements(PdfLoader().load(pdf)).requirements
+    pinned = PinnedPolicies(store, pins)
+    model = ClaudeModel()
+    assessor = Assessor(
+        KeywordRetriever(store), model, QuoteVerifier(store.document), Glossary(store), pinned=pinned.passages()
+    )
+
+    def answer(requirement):
+        stored = None if fresh or runs > 1 else store.finding(requirement.id)
+        return stored[0] if stored else assessor.assess(requirement)
+
+    history = History(Path("data/eval"), {
+        "commit": current_commit(),
+        "prompts": prompts.VERSION,
+        "model": model.name,
+        "pinned": " ".join(d.policy.number for d in pinned.documents()),
+    })
+    before = history.last(split)
+    judge = Judge(lambda document_id: getattr(getattr(store.document(document_id), "policy", None), "number", None))
+    evaluation = Evaluation(answer, judge, history)
+    if runs > 1:  # the same set, several times, nothing changed: how steady are the answers?
+        scores = [evaluation.run(questions, labels, split, f"{why} · run {n} of {runs}".strip(" ·")) for n in range(1, runs + 1)]
+        print(report_consistency(split, Consistency(tuple(scores))))
+        return
+    score = evaluation.run(questions, labels, split, why)
+    print(report(split, score, before, history.looks(split), len(labels.unlabelled)))
+
+
+def judge(pdf: Path, key: Path, split: Split, store: Store) -> None:
+    """A second reader checks each stored answer in a set against the whole text of the policies it relies on."""
+    load_env_file(Path(".env"))
+    questions = QuestionnaireParser().requirements(PdfLoader().load(pdf)).requirements
+    wanted = {row["question"] for row in csv.DictReader(key.open(newline="", encoding="utf-8-sig")) if row["split"] == split}
+    # The judge always reads the policy most questions point at, plus any other policy an answer quotes.
+    votes = likely_policies((r.text for r in questions), KeywordRetriever(store))
+    main = [document_id for document_id, _ in votes.most_common(1)]
+
+    def read(finding):
+        return [p for document_id in dict.fromkeys([*main, *finding.cited_documents]) for p in store.passages_of(document_id)]
+
+    second_reader = ModelJudge(ClaudeModel(), QuoteVerifier(store.document), read)
+    rows, counts = [], dict.fromkeys(Outcome, 0)
+    for requirement in (r for r in questions if r.label in wanted):
+        stored = store.finding(requirement.id)
+        print(f"\rjudging {requirement.label}   ", end="", file=sys.stderr, flush=True)
+        try:
+            opinion = second_reader.judge(requirement, stored[0]) if stored else None
+        except Exception as error:
+            opinion, stored = None, None
+            print(f"\ncould not judge {requirement.label}: {error}", file=sys.stderr)
+        outcome = Outcome(opinion.outcome) if opinion else Outcome.UNASSESSED
+        counts[outcome] += 1
+        missed = opinion.missed if opinion else None
+        rows.append({
+            "question": requirement.label,
+            "tool": stored[0].verdict.value if stored else "",
+            "judge": outcome.value,
+            "reason": opinion.reason if opinion else "no stored answer to judge; run stats first",
+            "missed_policy": store.document(missed.document_id).policy.number if missed else "",
+            "missed_page": missed.page if missed else "",
+            "missed_quote": " ".join(missed.quote.split()) if missed else "",
+        })
+    print(file=sys.stderr)
+    out = Path("data/eval/judge")
+    out.mkdir(parents=True, exist_ok=True)
+    with (out / f"{split}.csv").open("w", newline="") as file:
+        sheet = csv.DictWriter(file, fieldnames=list(rows[0]) if rows else ["question"])
+        sheet.writeheader()
+        sheet.writerows(rows)
+    total = len(rows)
+    print(f"second reader · {split} set · {total} questions")
+    print("   ".join(f"{outcome.value.replace('_', ' ')} {count}" for outcome, count in counts.items()))
+    for row in rows:
+        if row["judge"] != Outcome.AGREE:
+            where = f" [{row['missed_policy']} p{row['missed_page']}]" if row["missed_policy"] else ""
+            print(f"  {row['question']} ({row['tool']}) {row['judge'].replace('_', ' ')}{where}: {row['reason']}")
+    print(f"every row, with reasons: {out / f'{split}.csv'}")
+
+
+def current_commit() -> str:
+    found = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=False)
+    return found.stdout.strip() or "unknown"
 
 
 def guide(pdf: Path, workers: int, store: Store) -> None:
