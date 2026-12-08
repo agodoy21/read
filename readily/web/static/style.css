@@ -260,6 +260,8 @@ input[type="search"] { width: min(320px, 100%); }
    The page decides when: only a list two windows long, in a window with room for the bar. */
 .pinned-card { margin-bottom: 0; border-bottom: 0; }
 .pinned-rest { border-top: 0; }
+.pinned.stuck + .pinned-rest { min-height: calc(100vh - 120px); }  /* a filter may shorten the list; the page keeps its place */
+[data-list] { overflow-anchor: none; }  /* the page places a changed list itself; the browser must not also move it */
 .pinned.stuck { position: sticky; top: 0; z-index: 3; background: var(--cloud);
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(180px, 320px); align-items: center; gap: 10px 16px; padding-top: 12px; margin-bottom: var(--given-up, 0px); animation: settle 0.3s cubic-bezier(0.5, 0, 0.5, 1); }
 .stuck .pinned-card, .stuck .card-head { display: contents; }
@@ -270,3 +272,14 @@ input[type="search"] { width: min(320px, 100%); }
 .stuck [data-tip]:hover::after, .stuck [data-tip]:focus-visible::after { top: calc(100% + 8px); bottom: auto; }  /* nothing is above a pinned bar */
 @keyframes settle { from { opacity: 0; transform: translateY(-8px); } }
 @media (prefers-reduced-motion: reduce) { .pinned.stuck { animation: none; } }
+
+/* A column head that sorts: it looks like the label it is, hints on hover, and shows which way the list now runs. */
+.sort { height: auto; padding: 0; gap: 6px; justify-self: start; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit;
+  background: none; border: 0; cursor: pointer; }
+.sort:hover, .sort[data-order] { color: var(--ink); background: none; }
+.sort::after { content: "↕"; opacity: 0; transition: opacity var(--ease); }
+.sort:hover::after { opacity: 0.45; }
+.sort[data-order]::after { opacity: 1; }
+.sort[data-order="asc"]::after { content: "↑"; }
+.sort[data-order="desc"]::after { content: "↓"; }
+.policy-row > .sort:last-child { justify-self: end; }

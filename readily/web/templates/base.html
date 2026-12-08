@@ -70,38 +70,114 @@
 
     // A long list keeps its controls in reach: once the page scrolls past them they pin to the top, drawn smaller.
     // They pin only where it helps: the list runs to two windows or more, and the window has room to spare for a bar.
+    // Once pinned they stay pinned until she scrolls back above them, even if a filter has made the list short.
     // The room they give up is handed back as a margin, so the list under them does not jump.
     document.querySelectorAll('[data-pinned]').forEach((bar) => {
       const start = document.createElement('div');
       bar.before(start);
       watch(() => {
         const room = innerWidth >= 720 && innerHeight >= 520;
-        const pin = room && runs(2) && start.getBoundingClientRect().top < 0;
-        if (pin === bar.classList.contains('stuck')) return;
+        const stuck = bar.classList.contains('stuck');
+        const pin = room && (stuck || runs(2)) && start.getBoundingClientRect().top < 0;
+        if (pin === stuck) return;
         const before = bar.offsetHeight;
         bar.classList.toggle('stuck', pin);
         bar.style.setProperty('--given-up', pin ? `${before - bar.offsetHeight}px` : '0px');
       });
     });
 
+    // When a list changes under her, its first row is brought up under whatever is pinned above it: she stays
+    // where she was working and sees the new list from its start. A list whose start is still in view is left alone.
+    const settle = () => {
+      const list = document.querySelector('[data-list]'), bar = document.querySelector('.pinned.stuck');
+      if (!list) return;
+      const under = bar ? bar.getBoundingClientRect().bottom : 16, top = list.getBoundingClientRect().top;
+      if (top < under) scrollBy({ top: top - under, behavior: 'instant' });
+    };
+
     // A list already on the page is filtered as she types. Nothing is fetched.
-    document.querySelectorAll('input[data-filters]').forEach((box) => {
-      const rows = [...document.querySelectorAll(box.dataset.filters)];
-      box.addEventListener('input', () => {
-        const wanted = box.value.trim().toLowerCase();
-        const hits = rows.filter((row) => !(row.hidden = !row.dataset.text.includes(wanted))).length;
-        document.getElementById('shown').textContent = hits;
-        document.getElementById('none').hidden = hits > 0 || rows.length === 0;
+    const narrow = (box) => {
+      const rows = [...document.querySelectorAll(box.dataset.filters)], wanted = box.value.trim().toLowerCase();
+      const hits = rows.filter((row) => !(row.hidden = !row.dataset.text.includes(wanted))).length;
+      document.getElementById('shown').textContent = hits;
+      document.getElementById('none').hidden = hits > 0 || rows.length === 0;
+    };
+    document.querySelectorAll('input[data-filters]').forEach((box) => box.addEventListener('input', () => { narrow(box); settle(); }));
+
+    // A list already on the page is put in order by pressing a column head: first the way that kind of column is
+    // usually wanted (A to Z, newest first, largest first), then the reverse. A row with no value there goes last.
+    const arrange = (pressed, order) => {
+      const head = pressed.closest('[data-sorts]'), rows = [...document.querySelectorAll(head.dataset.sorts)];
+      const column = [...head.children].indexOf(pressed), kind = pressed.dataset.sort || 'text', turn = order === 'asc' ? 1 : -1;
+      const blank = (value) => value === '' || Number.isNaN(value);
+      const value = (row) => {
+        const cell = row.children[column], said = (cell.dataset.value ?? cell.textContent).trim();
+        return kind === 'text' ? said : kind === 'date' ? Date.parse(said.replace(/^added /, '')) : parseFloat(said);
+      };
+      rows.sort((one, other) => {
+        const [a, b] = [value(one), value(other)];
+        if (blank(a) || blank(b)) return blank(a) - blank(b);
+        return turn * (kind === 'text' ? a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }) : a - b);
       });
+      rows[0]?.parentElement.prepend(...rows);
+      [...head.children].forEach((other) => other.removeAttribute('data-order'));
+      pressed.dataset.order = order;
+    };
+    document.querySelectorAll('[data-sorts]').forEach((head) =>
+      head.addEventListener('click', (event) => {
+        const pressed = event.target.closest('.sort');
+        if (!pressed) return;
+        const usual = (pressed.dataset.sort || 'text') === 'text' ? 'asc' : 'desc';
+        arrange(pressed, pressed.dataset.order === usual ? (usual === 'asc' ? 'desc' : 'asc') : usual);
+      }));
+
+    // A tip is read out as well as shown.
+    const describe = () => document.querySelectorAll('[data-tip]').forEach((element) => element.setAttribute('aria-description', element.dataset.tip));
+    describe();
+
+    // A filter, a search or a section changes the list in place instead of loading a new page. The parts of the
+    // page marked as regions are replaced from the page the link leads to; everything else, and her place, stays.
+    const change = async (address, pressed) => {
+      pressed?.setAttribute('data-sending', '');
+      const typing = document.activeElement?.name;
+      try {
+        const fresh = new DOMParser().parseFromString(await (await fetch(address)).text(), 'text/html');
+        document.querySelectorAll('[data-region]').forEach((region) => {
+          const next = fresh.querySelector(`[data-region="${region.dataset.region}"]`);
+          if (next) region.replaceWith(next);
+        });
+      } catch {
+        return location.assign(address);  // the plain way still works
+      }
+      history.pushState(null, '', address);
+      describe();
+      document.querySelectorAll('input[data-filters]').forEach(narrow);
+      document.querySelectorAll('.sort[data-order]').forEach((sorted) => arrange(sorted, sorted.dataset.order));
+      settle();
+      const field = typing && document.querySelector(`[data-region] [name="${typing}"]`);
+      if (field) { field.focus(); field.setSelectionRange?.(field.value.length, field.value.length); }
+    };
+    document.addEventListener('click', (event) => {
+      const link = event.target.closest('a[data-swap]');
+      if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.button) return;
+      event.preventDefault();
+      change(link.href, link);
     });
+    document.addEventListener('submit', (event) => {
+      const form = event.target.closest('form[data-swap]');
+      if (!form) return;
+      event.preventDefault();
+      const address = new URL(form.action);  // a form with no action of its own points at the page, query and all
+      address.search = new URLSearchParams(new FormData(form));
+      change(address.href, form.querySelector('button'));
+    });
+    addEventListener('popstate', () => location.reload());  // Back and Forward show the page that address means
 
     // A card that leads somewhere can be clicked anywhere outside its own buttons and links.
     document.querySelectorAll('[data-href]').forEach((card) =>
       card.addEventListener('click', (event) => {
         if (!event.target.closest('a, button, label, input') && !getSelection().toString()) location.href = card.dataset.href;
       }));
-    // A tip is read out as well as shown.
-    document.querySelectorAll('[data-tip]').forEach((element) => element.setAttribute('aria-description', element.dataset.tip));
     // Coming back with the Back button must not find a control still "uploading".
     window.addEventListener('pageshow', (event) => {
       if (event.persisted) document.querySelectorAll('[data-sending]').forEach((control) => control.removeAttribute('data-sending'));

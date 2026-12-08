@@ -17,9 +17,9 @@
 {% if note %}<p class="note">{{ note }}</p>{% endif %}
 
 <div class="pinned" data-pinned>
-<nav class="chips">
+<nav class="chips" data-region="chips">
   {% for key, name, count in chips %}
-  <a class="chip {{ 'on' if key == program }}" href="?program={{ key }}"{% if key == 'medi-cal' %} data-tip="{{ tips.medi_cal }}"{% elif key == 'other' %} data-tip="{{ tips.program_other }}"{% endif %}>{{ name }} <b>{{ count }}</b></a>
+  <a class="chip {{ 'on' if key == program }}" href="?program={{ key }}" data-swap{% if key == 'medi-cal' %} data-tip="{{ tips.medi_cal }}"{% elif key == 'other' %} data-tip="{{ tips.program_other }}"{% endif %}>{{ name }} <b>{{ count }}</b></a>
   {% endfor %}
 </nav>
 
@@ -27,20 +27,26 @@
   <header class="card-head">
     <div>
       <h2>Library</h2>
-      <p class="meta"><span id="shown">{{ policies|length }}</span> of {{ policies|length }} shown</p>
+      <p class="meta" data-region="count"><span id="shown">{{ policies|length }}</span> of {{ policies|length }} shown</p>
     </div>
     <input type="search" name="filter" data-filters="a.policy-row" placeholder="Filter by number or title" autocomplete="off">
   </header>
-  <div class="table-head policy-row"><span>Number</span><span>Title</span><span>Revised</span><span>Applies to</span><span>Pages</span></div>
+  <div class="table-head policy-row" data-sorts="a.policy-row">
+    <button type="button" class="sort">Number</button>
+    <button type="button" class="sort">Title</button>
+    <button type="button" class="sort" data-sort="date">Revised</button>
+    <button type="button" class="sort">Applies to</button>
+    <button type="button" class="sort" data-sort="number">Pages</button>
+  </div>
 </section>
 </div>
 <section class="card pinned-rest">
-  <div class="table">
+  <div class="table" data-region="rows" data-list>
     {% for p in policies %}
     <a class="table-row policy-row" href="/policies/{{ p.id }}" data-text="{{ (p.policy.number ~ ' ' ~ p.policy.title)|lower }}">
       <b>{{ p.policy.number }}</b>
       <span>{{ p.policy.title }}</span>
-      <span class="meta">{{ p.policy.revised.strftime('%d %b %Y') }}</span>
+      <span class="meta" data-value="{{ p.policy.revised.isoformat() }}">{{ p.policy.revised.strftime('%d %b %Y') }}</span>
       <span class="tags">
         {% for name in p.policy.programs|sort %}<span class="state {{ 'met' if name == 'Medi-Cal' }}">{{ name }}</span>
         {% else %}<span class="meta">not stated</span>{% endfor %}

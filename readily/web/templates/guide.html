@@ -68,30 +68,30 @@
   {{ ledger.obliging }} sentences say must, shall or required: {{ ledger.obliging - ledger.unclaimed }} are inside an obligation, {{ ledger.unclaimed }} {{ 'is' if ledger.unclaimed == 1 else 'are' }} not.
 </p>
 
-<form method="get" class="search">
+<form method="get" class="search" data-swap data-region="search">
   <input type="hidden" name="filter" value="{{ filter }}">
   <input type="search" name="q" value="{{ q }}" placeholder="Search obligations, such as: authorization 5 days" autocomplete="off">
   <button>Search</button>
-  {% if q %}<a href="?filter={{ filter }}">Clear</a>{% endif %}
+  {% if q %}<a href="?filter={{ filter }}" data-swap>Clear</a>{% endif %}
 </form>
-<nav class="chips">
+<nav class="chips" data-region="chips">
   {% for key, name, count in chips %}
-  <a class="chip {{ 'on' if key == filter }}" href="?filter={{ key }}{% if q %}&q={{ q|urlencode }}{% endif %}" data-tip="{{ tips['guide_' ~ key] }}">{{ name }} <b>{{ count }}</b></a>
+  <a class="chip {{ 'on' if key == filter }}" href="?filter={{ key }}{% if q %}&q={{ q|urlencode }}{% endif %}" data-swap data-tip="{{ tips['guide_' ~ key] }}">{{ name }} <b>{{ count }}</b></a>
   {% endfor %}
   {% for key, name, count in piles %}
-  <a class="chip pile {{ 'on' if key == filter }}" href="?filter={{ key }}" data-tip="{{ tips['guide_' ~ key] }}">{{ name }} <b>{{ count }}</b></a>
+  <a class="chip pile {{ 'on' if key == filter }}" href="?filter={{ key }}" data-swap data-tip="{{ tips['guide_' ~ key] }}">{{ name }} <b>{{ count }}</b></a>
   {% endfor %}
 </nav>
 
-<div class="split">
+<div class="split" data-region="list" data-list>
   <ol class="rows">
     <li class="outline-head">{{ found }} {{ 'obligation' if found == 1 else 'obligations' }} shown</li>
     {% if outline %}
-    <li class="{{ 'here' if not section }}"><a href="?filter={{ filter }}{% if q %}&q={{ q|urlencode }}{% endif %}">All sections</a></li>
+    <li class="{{ 'here' if not section }}"><a href="?filter={{ filter }}{% if q %}&q={{ q|urlencode }}{% endif %}" data-swap>All sections</a></li>
     {% endif %}
     {% for heading, count, updated in outline %}
     <li class="{{ 'here' if heading == section }}">
-      <a href="?filter={{ filter }}{% if q %}&q={{ q|urlencode }}{% endif %}&section={{ heading|urlencode }}">
+      <a href="?filter={{ filter }}{% if q %}&q={{ q|urlencode }}{% endif %}&section={{ heading|urlencode }}" data-swap>
         <span class="grow">{{ (heading or 'Before the first heading')|capitalize }}</span>
         {% if updated %}<span class="state partial">Updated</span>{% endif %}
         <b>{{ count }}</b>

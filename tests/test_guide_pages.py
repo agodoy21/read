@@ -117,6 +117,9 @@ def test_the_guide_page_keeps_each_passage_beside_what_was_read_from_it(client):
     assert "<mark>The MCP must complete step 1 within 1 days.</mark>" in page
     assert "p2·1" in page and '<p class="requirement">DHCS must publish' not in page  # on the plan is the default
 
+    assert 'class="search" data-swap data-region="search"' in page and 'class="split" data-region="list" data-list' in page
+    assert 'href="?filter=measured" data-swap' in page  # filters, sections and search change the list in place
+
     everyone = client.get(f"{where}?filter=everyone").text
     assert '<p class="requirement">DHCS must publish the rates each year.</p>' in everyone
     found = client.get(f"{where}?filter=plan&q=record+referral").text
@@ -255,6 +258,7 @@ def test_the_guides_list_offers_a_filter_only_once_it_is_long_enough_to_need_one
     upload(client, "ecm.pdf", guide_pdf())
     few = client.get("/guides").text
     assert "data-pinned" in few and "Filter by title" not in few
+    assert 'data-sorts="a.guide-row"' in few and 'data-sort="date">Edition' in few  # columns sort
     for number in range(1, 10):
         letter = Document(f"apl-{number}", f"apl-{number}.pdf", (f"ALL PLAN LETTER 25-{number:03d}\nSUBJECT: TOPIC {number}\nPURPOSE", "The MCP must act."))
         Shelf(store).add(letter)

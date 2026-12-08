@@ -110,6 +110,8 @@ def test_the_library_lists_current_policies_and_filters_by_program(client):
     assert "EX.100" in page and "Hospice Coverage" in page and "EX.200" in page
     assert "Medi-Cal <b>2</b>" in page and "Other programs <b>0</b>" in page
     assert "EX.100" not in client.get("/policies?program=other").text
+    assert 'href="?program=other" data-swap' in page and 'data-region="rows" data-list' in page  # a filter changes the list in place
+    assert 'data-sorts="a.policy-row"' in page and 'data-sort="date">Revised' in page and 'data-value="2024-09-01"' in page  # columns sort
     assert 'aria-label="Back to top"' in page and 'aria-label="Go to the bottom"' in page  # shown by the page itself, once it is long
 
 

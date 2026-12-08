@@ -26,11 +26,18 @@
     <input type="search" name="filter" data-filters="a.guide-row" placeholder="Filter by title, edition or letter number" autocomplete="off">
   </header>
   {% endif %}
-  <div class="table-head guide-row"><span>Title</span><span>Edition</span><span>Pages</span><span><span data-tip="{{ tips.guide_plan }}">On the plan</span></span><span>Checked</span><span><span data-tip="{{ tips.guide_todo }}" class="end">To write or update</span></span></div>
+  <div class="table-head guide-row" data-sorts="a.guide-row">
+    <button type="button" class="sort">Title</button>
+    <button type="button" class="sort" data-sort="date">Edition</button>
+    <button type="button" class="sort" data-sort="number">Pages</button>
+    <button type="button" class="sort" data-sort="number"><span data-tip="{{ tips.guide_plan }}">On the plan</span></button>
+    <button type="button" class="sort" data-sort="number">Checked</button>
+    <button type="button" class="sort" data-sort="number"><span data-tip="{{ tips.guide_todo }}" class="end">To write or update</span></button>
+  </div>
 </section>
 </div>
 <section class="card pinned-rest">
-  <div class="table">
+  <div class="table" data-list>
     {% for guide, document, numbers, newer in rows %}
     <a class="table-row guide-row" href="/guides/{{ guide.document_id }}" data-reading="/guides/{{ guide.document_id }}/reading"
        data-text="{{ (guide.title ~ ' ' ~ guide.edition ~ ' ' ~ guide.short_name)|lower }}">
