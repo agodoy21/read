@@ -1,5 +1,6 @@
 """The web pages, driven through the invented demo review. No real model, no real files."""
 
+import re
 import threading
 import time
 from urllib.parse import unquote
@@ -35,11 +36,18 @@ def client(store, library, tmp_path) -> TestClient:
     return TestClient(create_app(store, data=tmp_path, review=FailingReview), follow_redirects=False)
 
 
+def words(html: str) -> str:
+    """What a page says, without its markup."""
+    return " ".join(re.sub(r"<[^>]+>", "", html).split())
+
+
 def test_home_lists_the_library_and_the_review(client):
     page = client.get("/").text
-    assert "2 loaded · 2 apply to Medi-Cal" in page
+    assert "2 loaded · 2 apply to Medi-Cal" in words(page)
     assert "<title>Readily · Every answer, proven on the page</title>" in page
-    assert "Demo hospice form (APL 99-001)" in page and "5 rows · 0 decided" in page
+    assert "Demo hospice form (APL 99-001)" in page and "5 rows · 0 decided" in words(page)
+    assert 'data-href="/policies"' in page and 'data-href="/guides"' in page  # each card leads to its list
+    assert 'data-tip="Only policies marked Medi-Cal are searched for evidence.' in page
 
 
 def test_review_page_says_what_was_found_and_never_met(client):
@@ -59,7 +67,7 @@ def test_a_decision_is_appended_and_moves_to_the_next_undecided_row(client):
 
     page = client.get(f"/reviews/{FORM_ID}?filter=all&row=demo-q1").text
     assert "checked page 1" in page and "second thoughts" in page  # both kept as history
-    assert "5 rows · 1 decided" in client.get("/").text
+    assert "5 rows · 1 decided" in words(client.get("/").text)
 
 
 def test_the_page_view_marks_the_quote(client):

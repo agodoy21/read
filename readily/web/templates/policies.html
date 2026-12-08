@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
+{% from "tips.html" import tips %}
 {% block title %}Policies · Readily{% endblock %}
 {% block icon %}{{ icon('library') }}{% endblock %}
 {% block heading %}Policies{% endblock %}
@@ -17,7 +18,7 @@
 
 <nav class="chips">
   {% for key, name, count in chips %}
-  <a class="chip {{ 'on' if key == program }}" href="?program={{ key }}">{{ name }} <b>{{ count }}</b></a>
+  <a class="chip {{ 'on' if key == program }}" href="?program={{ key }}"{% if key == 'medi-cal' %} data-tip="{{ tips.medi_cal }}"{% elif key == 'other' %} data-tip="{{ tips.program_other }}"{% endif %}>{{ name }} <b>{{ count }}</b></a>
   {% endfor %}
 </nav>
 

@@ -1,14 +1,15 @@
 {% extends "base.html" %}
 {% block title %}{{ guide.title if guide else document.name }} · Readily{% endblock %}
 {% from "icons.html" import icon %}
+{% from "tips.html" import tips %}
 {% block body_class %}wide{% endblock %}
 {% block icon %}{{ icon('review') }}{% endblock %}
 {% block heading %}{{ guide.title if guide else document.name }}{% endblock %}
 {% block sub %}<span class="progress">{{ read }} of {{ total }} read{% if running %} · working…{% endif %}</span> ·
-  <a href="/reviews/{{ document.id }}/pins">{% if pinned %}Read in full: {{ pinned|join(', ') }}{% else %}No policy pinned{% endif %}</a>{% endblock %}
+  <a href="/reviews/{{ document.id }}/pins" data-tip="{{ tips.pinned }}">{% if pinned %}Read in full: {{ pinned|join(', ') }}{% else %}No policy pinned{% endif %}</a>{% endblock %}
 {% block actions %}
   {% if not running and read < total %}
-  <form method="post" action="/reviews/{{ document.id }}/run"><button class="primary">Run {{ total - read }} unassessed</button></form>
+  <form method="post" action="/reviews/{{ document.id }}/run" data-working="Starting…"><button class="primary">Run {{ total - read }} unassessed</button></form>
   {% endif %}
   <a class="button" href="/reviews/{{ document.id }}/export">{{ icon('export') }} Export</a>
 {% endblock %}
@@ -19,7 +20,7 @@
 
 <nav class="chips">
   {% for key, name, count in chips %}
-  <a class="chip {{ 'on' if key == filter }}" href="?filter={{ key }}">{{ name }} <b>{{ count }}</b></a>
+  <a class="chip {{ 'on' if key == filter }}" href="?filter={{ key }}"{% if tips[key] %} data-tip="{{ tips[key] }}"{% endif %}>{{ name }} <b>{{ count }}</b></a>
   {% endfor %}
 </nav>
 
@@ -43,7 +44,7 @@
       <p class="quiet">Pick a row on the left.</p>
     {% else %}
     {% set r = current.requirement %}
-    <h2>{{ r.label }} <span class="state {{ current.key }}">{{ current.status }}</span></h2>
+    <h2>{{ r.label }} <span class="state {{ current.key }}" data-tip="{{ tips[current.key] }}">{{ current.status }}</span></h2>
     <p class="requirement">{{ r.text }}</p>
     {% if guide %}
     <blockquote class="near">“{{ r.source.quote }}”
@@ -89,7 +90,7 @@
         {% set near = claim.closest %}
         <blockquote class="near">
           “{{ near.sentence.quote }}”
-          <footer>Closest statement, {{ (near.chance * 100)|round|int }}% likely · {{ cite(near.sentence) }} ·
+          <footer><span data-tip="{{ tips.closest }}">Closest statement, {{ (near.chance * 100)|round|int }}% likely</span> · {{ cite(near.sentence) }} ·
             <a href="/documents/{{ near.sentence.document_id }}/pages/{{ near.sentence.page }}?quote={{ near.sentence.quote|urlencode }}" target="page">Open</a>
             {% if near.why %}<br>Not accepted because: {{ near.why }}{% endif %}</footer>
         </blockquote>

@@ -52,7 +52,7 @@ svg { width: 1.15em; height: 1.15em; flex: none; }
 .crumbs b { font-weight: 600; color: var(--ink); }
 
 /* Cards */
-.card { margin-bottom: 16px; background: var(--cloud); border: 1px solid var(--line); overflow: hidden; }
+.card { margin-bottom: 16px; background: var(--cloud); border: 1px solid var(--line); }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 24px; }
 .card-head h2 { font-size: 1.35rem; line-height: 1.2; }
 .meta, .quiet, .progress { color: var(--muted); font-size: 0.86rem; }
@@ -81,12 +81,12 @@ kbd { padding: 0 5px; font: 600 11px ui-monospace, Menlo, monospace; border: 1px
 
 /* Uploading: the control that took the file says so until the next page arrives. */
 [data-sending] { position: relative; overflow: hidden; pointer-events: none; }
-[data-sending]::after { content: ""; position: absolute; left: 0; bottom: 0; width: 38%; height: 2px; background: var(--obsidian);
+[data-sending]::after { content: ""; position: absolute; left: 0; bottom: 0; width: 38%; height: 2px; margin: 0; background: var(--obsidian);
   animation: travel 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite; }
 @keyframes travel { from { transform: translateX(-100%); } to { transform: translateX(265%); } }
 @media (prefers-reduced-motion: reduce) { [data-sending]::after { width: 100%; animation: none; } }
-.button[data-sending] { color: transparent; background: var(--wash); border-color: var(--stone); transition: none; }  /* the old words go at once */
-.button[data-sending]::before { content: "Uploading…"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink); }
+.button[data-sending], button[data-sending] { color: transparent; background: var(--wash); border-color: var(--stone); transition: none; }  /* the old words go at once */
+.button[data-sending]::before, button[data-sending]::before { content: attr(data-sending); position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink); }
 .busy { display: none; }
 .drop[data-sending] { align-content: center; background: var(--cloud); border-style: solid; border-color: var(--obsidian); }
 .drop[data-sending]::after { height: 3px; }
@@ -202,6 +202,11 @@ input[type="search"] { width: min(320px, 100%); }
 
 /* Guides */
 .guide-row { display: grid; grid-template-columns: minmax(0, 1fr) 130px 60px 100px 80px 150px; }
+.guide-row [data-status] { display: block; margin-top: 4px; }
+.guide-row [data-status]:empty { display: none; }
+/* A Guide being read: a line along the row's foot grows as passages finish. */
+.guide-row.reading { background: linear-gradient(var(--obsidian), var(--obsidian)) left bottom / var(--read, 0%) 2px no-repeat; transition: background-size 0.6s cubic-bezier(0.5, 0, 0.5, 1); }
+.guide-row.reading [data-idle] { visibility: hidden; }
 .ledger { margin-bottom: 14px; padding: 14px 18px; font-size: 0.92rem; background: var(--cloud); border: 1px solid var(--line); border-left: 3px solid var(--meadow); }
 .search { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .search input[type="search"] { flex: 1; width: auto; }
@@ -220,3 +225,24 @@ input[type="search"] { width: min(320px, 100%); }
 .obligation .meta { margin-top: 10px; }
 .tagline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.86rem; }
 .trace { margin: 8px 0 14px; padding: 10px 14px; font-size: 0.9rem; background: var(--wash); border-left: 3px solid var(--stone); line-height: 1.9; }
+.working { border-color: var(--obsidian); }
+.meter { height: 3px; background: var(--dust); }
+.meter span { display: block; height: 100%; background: var(--obsidian); transition: width 0.6s cubic-bezier(0.5, 0, 0.5, 1); }
+.again { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+
+/* A card that leads somewhere: all of it is the way in, and its buttons stay their own. */
+.leads { cursor: pointer; transition: border-color var(--ease); }
+.leads:hover { border-color: var(--obsidian); }
+/* The cards line up: the same button is the same width in each, so their edges fall in one column. */
+.leads .card-head > .button { width: 6rem; justify-content: center; }
+.leads .card-head form .button { width: 13.5rem; justify-content: center; }
+
+/* A tip: one plain sentence on hover or focus, for a word that needs it. It waits a moment, so passing over it shows nothing. */
+[data-tip] { position: relative; }
+:not(a, button, .state, .chip)[data-tip] { cursor: help; text-decoration: underline dotted var(--stone); text-underline-offset: 3px; }
+[data-tip]:hover::after, [data-tip]:focus-visible::after { content: attr(data-tip); position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 5;
+  width: max-content; max-width: min(300px, 70vw); padding: 9px 12px; font: 400 0.8rem/1.45 var(--sans); letter-spacing: 0; text-align: left;
+  text-transform: none; white-space: normal; color: var(--cloud); background: var(--obsidian); pointer-events: none; animation: tip 0.2s 0.35s both; }
+[data-tip].end:hover::after, [data-tip].end:focus-visible::after { left: auto; right: 0; }
+@keyframes tip { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { [data-tip]::after { animation-duration: 0s; } }

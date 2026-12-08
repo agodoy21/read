@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
+{% from "tips.html" import tips %}
 {% block title %}{{ guide.title }} · Readily{% endblock %}
 {% block body_class %}wide{% endblock %}
 {% block icon %}{{ icon('page') }}{% endblock %}
@@ -16,21 +17,50 @@
 {% if newer %}<p class="note warn">This edition was replaced by <a href="/guides/{{ newer.document_id }}">{{ newer.edition }}</a>. It is kept so past citations still open.</p>{% endif %}
 {% if stopped %}<p class="note warn">{{ stopped }}</p>{% endif %}
 
+{% if reading %}
+<section class="card working" data-progress="/guides/{{ guide.document_id }}/reading">
+  <header class="card-head">
+    <div>
+      <h2>Reading {{ progress[1] }} {{ 'passage' if progress[1] == 1 else 'passages' }}</h2>
+      <p class="meta"><b data-done>{{ progress[0] }}</b> of {{ progress[1] }} read. Each is read for obligations, and every quote is checked against its page. You can leave this page; the reading carries on.</p>
+    </div>
+  </header>
+  <div class="meter"><span data-bar style="width: {{ (100 * progress[0] / progress[1])|round(1) if progress[1] else 0 }}%"></span></div>
+</section>
+<script>
+  // The count moves as passages finish; the page is loaded again once, when the reading ends.
+  const card = document.querySelector('[data-progress]');
+  const look = async () => {
+    const state = await (await fetch(card.dataset.progress)).json();
+    card.querySelector('[data-done]').textContent = state.done;
+    card.querySelector('[data-bar]').style.width = `${state.total ? 100 * state.done / state.total : 0}%`;
+    if (state.running) setTimeout(look, 1500); else location.reload();
+  };
+  setTimeout(look, 1500);
+</script>
+{% endif %}
+
 {% if not read %}
+{% if not reading %}
 <section class="card">
   <header class="card-head">
     <div>
-      <h2>{{ 'Reading ' ~ passages ~ ' passages…' if reading else 'Not read yet' }}</h2>
-      <p class="meta">{% if reading %}Each passage is read for obligations, and every quote is checked against its page. This page refreshes by itself.
-        {% else %}{{ passages }} passages will be read for obligations. Nothing has been sent to a model yet.{% endif %}</p>
+      <h2>Not read yet</h2>
+      <p class="meta">{{ passages }} passages will be read for obligations. Nothing has been sent to a model yet.</p>
     </div>
-    {% if not reading %}<form method="post" action="/guides/{{ guide.document_id }}/read"><button class="primary">Read this guide</button></form>{% endif %}
+    <form method="post" action="/guides/{{ guide.document_id }}/read" data-working="Starting…"><button class="primary">Read this guide</button></form>
   </header>
 </section>
-{% if no_key and not reading %}<p class="note warn">{{ no_key }}</p>{% endif %}
-{% if reading %}<script>setInterval(() => location.reload(), 4000);</script>{% endif %}
+{% if no_key %}<p class="note warn">{{ no_key }}</p>{% endif %}
+{% endif %}
 
 {% else %}
+{% if ledger.not_read and failure and not reading %}
+<form method="post" action="/guides/{{ guide.document_id }}/read" class="note warn again" data-working="Starting…">
+  <span>{{ ledger.not_read }} {{ 'passage' if ledger.not_read == 1 else 'passages' }} could not be read: {{ failure }}. What was read is kept.</span>
+  <button>Read {{ 'it' if ledger.not_read == 1 else 'them' }} again</button>
+</form>
+{% endif %}
 <p class="ledger">
   <b>Every passage is accounted for.</b>
   {{ ledger.passages }} passages: {{ ledger.with_obligations }} hold obligations, {{ ledger.with_none }} hold none and say why,
@@ -46,10 +76,10 @@
 </form>
 <nav class="chips">
   {% for key, name, count in chips %}
-  <a class="chip {{ 'on' if key == filter }}" href="?filter={{ key }}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ name }} <b>{{ count }}</b></a>
+  <a class="chip {{ 'on' if key == filter }}" href="?filter={{ key }}{% if q %}&q={{ q|urlencode }}{% endif %}" data-tip="{{ tips['guide_' ~ key] }}">{{ name }} <b>{{ count }}</b></a>
   {% endfor %}
   {% for key, name, count in piles %}
-  <a class="chip pile {{ 'on' if key == filter }}" href="?filter={{ key }}">{{ name }} <b>{{ count }}</b></a>
+  <a class="chip pile {{ 'on' if key == filter }}" href="?filter={{ key }}" data-tip="{{ tips['guide_' ~ key] }}">{{ name }} <b>{{ count }}</b></a>
   {% endfor %}
 </nav>
 

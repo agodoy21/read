@@ -35,9 +35,19 @@
         const name = input.files.length === 1 ? input.files[0].name : `${input.files.length} files`;
         control.style.minHeight = `${control.offsetHeight}px`;  // the control keeps its size while its words change
         control.querySelectorAll('[data-file]').forEach((slot) => { slot.textContent = name; });
-        control.dataset.sending = name;
+        control.dataset.sending = 'Uploading…';
         input.form.submit();
       }));
+    // A button that starts work says so while the request travels, in the words its form gives it.
+    document.querySelectorAll('form[data-working]').forEach((form) =>
+      form.addEventListener('submit', () => { form.querySelector('button').dataset.sending = form.dataset.working; }));
+    // A card that leads somewhere can be clicked anywhere outside its own buttons and links.
+    document.querySelectorAll('[data-href]').forEach((card) =>
+      card.addEventListener('click', (event) => {
+        if (!event.target.closest('a, button, label, input') && !getSelection().toString()) location.href = card.dataset.href;
+      }));
+    // A tip is read out as well as shown.
+    document.querySelectorAll('[data-tip]').forEach((element) => element.setAttribute('aria-description', element.dataset.tip));
     // Coming back with the Back button must not find a control still "uploading".
     window.addEventListener('pageshow', (event) => {
       if (event.persisted) document.querySelectorAll('[data-sending]').forEach((control) => control.removeAttribute('data-sending'));

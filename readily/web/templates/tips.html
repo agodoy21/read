@@ -1,0 +1,32 @@
+{#- One plain sentence for each word on the pages that needs it. Shown on hover or focus.
+    No page needs a tip to be used; a tip only says what a word means here. Keep each to one or two short sentences. -#}
+{% set tips = {
+  "met":        "Every part has a quote that was found on its page. You still decide.",
+  "partial":    "Some parts have a quote on the page and some do not. Open the row to see which.",
+  "not_found":  "No quote was found for any part. The policy may be silent, or may say it in words the search missed.",
+  "conflict":   "A policy says something that contradicts this, such as a different deadline. Both sentences are shown.",
+  "error":      "The tool failed on this row. That says nothing about your policies: run it again.",
+  "waiting":    "In the queue, or being assessed now.",
+  "not_run":    "Not assessed yet.",
+  "todo":       "Rows you have not decided yet.",
+
+  "decided":    "Rows you have decided. What the tool found is never counted as a decision.",
+  "medi_cal":   "Only policies marked Medi-Cal are searched for evidence. The others are kept and can be browsed.",
+  "program_other": "Kept and browsable, but not searched for evidence.",
+  "pinned":     "Read in full for every question, so a sentence two pages on is not missed. Click to change.",
+  "pin":        "A pinned policy is read whole for every row. It costs more per row and misses less.",
+  "closest":    "How likely a second model rates this sentence to state the claim. It proves nothing; it is here for you to read.",
+
+  "guide_plan":     "Obligations that fall on the managed care plan. These are the ones your policies must answer.",
+  "guide_updated":  "In a section the Guide itself marks “(Updated …)”.",
+  "guide_new":      "Its sentence is not, word for word, in the edition this one replaced.",
+  "guide_measured": "States a count, a period or a time limit: what a questionnaire asks about exactly.",
+  "guide_todo":     "Checked against your policies and not fully evidenced.",
+  "guide_everyone": "Also the obligations on DHCS, providers, counties and Members.",
+  "guide_nothing":  "Passages the reader found no obligation in. Its reason is shown, so you can check it.",
+  "guide_yourself": "What the tool could not vouch for: tables, passages that failed, and “must” sentences inside no obligation.",
+
+  "update": "Partly evidenced. The policy named needs the missing part added.",
+  "fix":    "A policy contradicts the requirement. Its sentence needs correcting.",
+  "write":  "No policy covers this. It needs writing."
+} %}

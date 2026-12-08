@@ -1,16 +1,17 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
+{% from "tips.html" import tips %}
 {% block icon %}{{ icon('library') }}{% endblock %}
 {% block heading %}Reviews{% endblock %}
 {% block sub %}Check a regulator's questions against your policies, with a quote and a page for every answer.{% endblock %}
 {% block main %}
 {% if note %}<p class="note">{{ note }}</p>{% endif %}
 
-<section class="card">
+<section class="card leads" data-href="/policies">
   <header class="card-head">
     <div class="grow">
       <h2><a href="/policies">Policies</a></h2>
-      <p class="meta">{{ policies }} loaded · {{ medi_cal }} apply to Medi-Cal</p>
+      <p class="meta">{{ policies }} loaded · <span data-tip="{{ tips.medi_cal }}">{{ medi_cal }} apply to Medi-Cal</span></p>
     </div>
     <a class="button" href="/policies">Browse</a>
     <form method="post" action="/policies" enctype="multipart/form-data">
@@ -21,11 +22,11 @@
   </header>
 </section>
 
-<section class="card">
+<section class="card leads" data-href="/guides">
   <header class="card-head">
     <div class="grow">
       <h2><a href="/guides">Guides and letters</a></h2>
-      <p class="meta">What DHCS requires · {{ guides.guides }} loaded{% if guides.plan %} · {{ guides.plan }} obligations on the plan{% endif %}{% if guides.todo %} · {{ guides.todo }} to write or update{% endif %}</p>
+      <p class="meta">What DHCS requires · {{ guides.guides }} loaded{% if guides.plan %} · <span data-tip="{{ tips.guide_plan }}">{{ guides.plan }} obligations on the plan</span>{% endif %}{% if guides.todo %} · <span data-tip="{{ tips.guide_todo }}">{{ guides.todo }} to write or update</span>{% endif %}</p>
     </div>
     <a class="button" href="/guides">Browse</a>
     <form method="post" action="/guides" enctype="multipart/form-data">
@@ -71,7 +72,7 @@
     {% for document, total, decided in reviews %}
     <a class="table-row" href="/reviews/{{ document.id }}">
       <span class="name">{{ icon('review') }} {{ document.name }}</span>
-      <span class="meta">{{ total }} rows · {{ decided }} decided</span>
+      <span class="meta">{{ total }} rows · <span data-tip="{{ tips.decided }}">{{ decided }} decided</span></span>
     </a>
     {% endfor %}
   </div>

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
+{% from "tips.html" import tips %}
 {% block title %}Pin a policy · {{ document.name }} · Readily{% endblock %}
 {% block icon %}{{ icon('library') }}{% endblock %}
 {% block heading %}Which policy do you expect the answers in?{% endblock %}
@@ -25,7 +26,7 @@
   </div>
 </section>
 {% endif %}
-<form method="post" class="card">
+<form method="post" class="card" data-working="Starting…">
   {% if scopes %}
   <header class="card-head">
     <div>
@@ -43,7 +44,7 @@
   </div>
   {% endif %}
   <div class="table">
-    <div class="table-head"><span>Policy to read in full</span><span>Why it is suggested</span></div>
+    <div class="table-head"><span><span data-tip="{{ tips.pin }}">Policy to read in full</span></span><span>Why it is suggested</span></div>
     {% for policy, why, count in suggestions %}
     <label class="table-row pick">
       <span class="name">

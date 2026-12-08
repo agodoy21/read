@@ -9,7 +9,9 @@ from fastapi.testclient import TestClient
 
 from readily.core.guides import Shelf
 from readily.core.ingest import Sectioner
-from readily.core.sources import Extraction, SectionResult, obliging
+from readily.core.model import ModelError
+from readily.core.sources import DraftSection, Extraction, GuideExtractor, SectionResult, obliging
+from readily.core.verify import QuoteVerifier
 from readily.demo import FORM_ID, seed
 from readily.domain import Citation, Document, Requirement
 from readily.web.app import create_app
@@ -28,6 +30,11 @@ def guide_pdf(edition: str = "January 2025", extra: str = "") -> bytes:
 
 class SentenceReader:
     """Stands in for the model: every obliging sentence is one obligation, on whoever the sentence names."""
+
+    total = done = 0
+
+    def again(self, document: Document, earlier: Extraction) -> Extraction:
+        return self.requirements(document)
 
     def requirements(self, document: Document) -> Extraction:
         sections = []
@@ -84,7 +91,9 @@ def test_a_guide_is_added_unread_and_is_not_a_review(client, store, tmp_path):
     page = client.get(where).text
     assert "CALAIM ENHANCED CARE MANAGEMENT POLICY GUIDE" in page and "January 2025" in page
     assert "Not read yet" in page and "Nothing has been sent to a model yet" in page
-    assert "not read yet" in client.get("/guides").text and "1 loaded" in client.get("/").text
+    listed = client.get("/guides").text
+    assert "not read yet" in listed and "1 loaded" in client.get("/").text
+    assert f'data-reading="{where}/reading"' in listed  # the list asks each Guide whether it is being read
     read(client, where)
     assert len(store.reviews()) == reviews  # read into obligations, and still not under "Your reviews"
     assert upload(client, "ecm.pdf", guide_pdf()) == where  # the same bytes open the same Guide
@@ -184,3 +193,59 @@ def test_the_export_says_what_to_write_and_what_to_update_by_policy(client):
     assert lines[0].startswith("question,requirement,decided,verdict,action,policy,")
     assert any(line.startswith("Q2,") and ",update,EX.100," in line for line in lines)
     assert any(line.startswith("Q3,") and ",write,," in line for line in lines)
+
+
+class UnsteadyModel:
+    """A writing model that fails on any passage holding one of its `down` words, and finds nothing in the rest."""
+
+    name = "unsteady"
+
+    def __init__(self, *down: str):
+        self.down = set(down)
+        self.asked = 0
+
+    def ask(self, prompt, answer):
+        self.asked += 1
+        if any(word in prompt for word in self.down):
+            raise ModelError("the API returned 400: usage limit reached")
+        return DraftSection((), "nothing here obliges anyone")
+
+
+def client_with(store, library, tmp_path, model) -> TestClient:
+    seed(store, library)
+    reader = lambda: GuideExtractor(model, Sectioner(), QuoteVerifier(store.document))  # noqa: E731
+    return TestClient(create_app(store, data=tmp_path, review=lambda document_id: None, reader=reader), follow_redirects=False)
+
+
+def settled(client: TestClient, where: str) -> str:
+    """Press Read, wait for the reading to end, and return the Guide page."""
+    client.post(f"{where}/read")
+    for _ in range(100):
+        if not client.get(f"{where}/reading").json()["running"]:
+            return client.get(where).text
+        time.sleep(0.02)
+    raise AssertionError("the reading never ended")
+
+
+def test_a_reading_in_which_nothing_could_be_read_is_not_kept_and_says_why(store, library, tmp_path):
+    client = client_with(store, library, tmp_path, UnsteadyModel("section"))  # every prompt names its section
+    where = upload(client, "ecm.pdf", guide_pdf())
+    page = settled(client, where)
+    assert "Nothing could be read: the API returned 400: usage limit reached. Nothing was kept." in page
+    assert "Not read yet" in page and "Every passage is accounted for" not in page
+    assert "not read yet" in client.get("/guides").text
+
+
+def test_passages_that_failed_are_shown_with_the_reason_and_read_again_alone(store, library, tmp_path):
+    model = UnsteadyModel("HISTORY")
+    client = client_with(store, library, tmp_path, model)
+    where = upload(client, "ecm.pdf", guide_pdf())
+    page = settled(client, where)
+    assert "1 passage could not be read: the API returned 400: usage limit reached. What was read is kept." in page
+    assert "2 hold none and say why" in page and "1 could not be read" in page and "Read it again" in page
+
+    model.down, before = set(), model.asked
+    page = settled(client, where)
+    assert model.asked == before + 1  # only the passage that failed was read again
+    assert "3 hold none and say why" in page and "0 could not be read" in page and "Read it again" not in page
+    assert client.get(f"{where}/reading").json() == {"running": False, "done": 0, "total": 0}

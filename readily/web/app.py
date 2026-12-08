@@ -32,10 +32,10 @@ from readily.core.library import Library
 from readily.core.review import ComplianceReview
 from readily.core.screen import FormScreen, Refused
 from readily.core.search import Glossary, KeywordRetriever, PinnedPolicies, likely_policies
-from readily.core.sources import Extraction, QuestionnaireParser, RequirementSource
+from readily.core.sources import Extraction, QuestionnaireParser
 from readily.domain import Citation, Decision, Document, Finding, Guide, PolicyHeader, Requirement, Verdict
 from readily.infra.store import Store
-from readily.web.guides import Readings, add_guide_routes, scopes_of
+from readily.web.guides import GuideReader, Readings, add_guide_routes, scopes_of
 
 # The tool never says "compliant". It says what it found; the analyst decides.
 LABELS = {
@@ -173,7 +173,7 @@ def create_app(
     review: Callable[[str], ComplianceReview] | None = None,
     parts: Collection[str] = (),
     workers: int = SETTINGS.review_workers,
-    reader: Callable[[], RequirementSource] | None = None,
+    reader: Callable[[], GuideReader] | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Readily · Every answer, proven on the page")
     here = Path(__file__).parent
@@ -204,7 +204,7 @@ def create_app(
     def rows_of(document_id: str) -> list[Row]:
         return [row_of(requirement) for requirement in requirements_of(document_id)]
 
-    def guide_reader() -> RequirementSource:
+    def guide_reader() -> GuideReader:
         if not os.environ.get("ANTHROPIC_API_KEY"):
             raise RuntimeError(NO_KEY)
         return wiring.guide_reader(store)

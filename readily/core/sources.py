@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import threading
 from collections import Counter
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
@@ -33,6 +34,16 @@ class SectionResult:
     updated: bool  # the passage is marked "(Updated ...)"
     requirements: tuple[Requirement, ...]
     none_because: str | None  # set exactly when requirements is empty
+
+    @property
+    def unread(self) -> bool:
+        """The reader failed on this passage. It says nothing about what the passage holds."""
+        return not self.requirements and (self.none_because or "").startswith(NOT_READ)
+
+    @property
+    def failure(self) -> str:
+        """Why it could not be read, in the model client's words."""
+        return (self.none_because or "").removeprefix(NOT_READ).strip(" ()") if self.unread else ""
 
 
 @dataclass(frozen=True)
@@ -75,11 +86,26 @@ class GuideExtractor:
         self._sectioner = sectioner
         self._verifier = verifier
         self._workers = workers
+        self.total = self.done = 0  # passages in the reading under way, and how many are finished
+        self._counting = threading.Lock()
 
     def requirements(self, document: Document) -> Extraction:
+        """Read every passage."""
+        return self._reading(document, earlier=None)
+
+    def again(self, document: Document, earlier: Extraction) -> Extraction:
+        """Read once more only the passages that could not be read, and keep the rest as they are."""
+        return self._reading(document, earlier)
+
+    def _reading(self, document: Document, earlier: Extraction | None) -> Extraction:
         passages = self._sectioner.passages(document)
+        kept = list(earlier.sections) if earlier and len(earlier.sections) == len(passages) else [None] * len(passages)
+        wanted = [index for index, section in enumerate(kept) if section is None or section.unread]
+        self.total, self.done = len(wanted), 0
         with ThreadPoolExecutor(self._workers) as pool:  # passages are independent; order is kept
-            sections = _placed(pool.map(self._read_or_report, passages))
+            for index, section in zip(wanted, pool.map(self._read_or_report, (passages[index] for index in wanted)), strict=True):
+                kept[index] = section
+        sections = _placed(kept)
         return Extraction(sections, unclaimed=obliging_sentences_outside(sections, passages))
 
     def _read_or_report(self, passage: Passage) -> SectionResult:
@@ -90,6 +116,9 @@ class GuideExtractor:
             return SectionResult(
                 passage.section, passage.page, "(Updated" in passage.text, (), f"{NOT_READ} ({error})"
             )
+        finally:
+            with self._counting:
+                self.done += 1
 
     def _read(self, passage: Passage) -> SectionResult:
         def result(requirements: Iterable[Requirement], none_because: str | None) -> SectionResult:

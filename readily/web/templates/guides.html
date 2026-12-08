@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
+{% from "tips.html" import tips %}
 {% block title %}Guides and letters · Readily{% endblock %}
 {% block icon %}{{ icon('library') }}{% endblock %}
 {% block heading %}Guides and letters{% endblock %}
@@ -16,17 +17,18 @@
 {% if refused %}<p class="note warn" role="alert">{{ refused }}</p>{% endif %}
 <section class="card">
   <div class="table">
-    <div class="table-head guide-row"><span>Title</span><span>Edition</span><span>Pages</span><span>On the plan</span><span>Checked</span><span>To write or update</span></div>
+    <div class="table-head guide-row"><span>Title</span><span>Edition</span><span>Pages</span><span><span data-tip="{{ tips.guide_plan }}">On the plan</span></span><span>Checked</span><span><span data-tip="{{ tips.guide_todo }}" class="end">To write or update</span></span></div>
     {% for guide, document, numbers, newer in rows %}
-    <a class="table-row guide-row" href="/guides/{{ guide.document_id }}">
-      <span><b>{{ guide.title }}</b>{% if newer %} <span class="state">Replaced by {{ newer.edition }}</span>{% endif %}</span>
+    <a class="table-row guide-row" href="/guides/{{ guide.document_id }}" data-reading="/guides/{{ guide.document_id }}/reading">
+      <span><b>{{ guide.title }}</b>{% if newer %} <span class="state">Replaced by {{ newer.edition }}</span>{% endif %}
+        <span class="meta" data-status role="status"></span></span>
       <span class="meta">{{ guide.edition }}</span>
       <span class="meta">{{ document.pages|length }}</span>
       {% if numbers %}
       <span>{{ numbers.plan }}</span><span class="meta">{{ numbers.checked }}</span>
       <span>{% if numbers.todo %}<span class="state partial">{{ numbers.todo }}</span>{% else %}<span class="meta">none yet</span>{% endif %}</span>
       {% else %}
-      <span class="meta">not read yet</span><span></span><span></span>
+      <span class="meta" data-idle>not read yet</span><span></span><span></span>
       {% endif %}
     </a>
     {% else %}
@@ -34,6 +36,21 @@
     {% endfor %}
   </div>
 </section>
+<script>
+  // A Guide being read says so here too, and counts as it goes. When its reading ends, the list is loaded again.
+  document.querySelectorAll('[data-reading]').forEach((row) => {
+    const status = row.querySelector('[data-status]');
+    const look = async (wasReading) => {
+      const state = await (await fetch(row.dataset.reading)).json();
+      if (!state.running) return wasReading && location.reload();
+      status.textContent = `Reading now · ${state.done} of ${state.total} passages`;
+      row.classList.add('reading');
+      row.style.setProperty('--read', `${state.total ? 100 * state.done / state.total : 0}%`);
+      setTimeout(() => look(true), 1500);
+    };
+    look(false);
+  });
+</script>
 {% if replaced %}<p class="meta"><a href="/guides">Hide replaced editions</a></p>
 {% elif hidden %}<p class="meta">{{ hidden }} replaced {{ 'edition is' if hidden == 1 else 'editions are' }} kept and not listed. <a href="?replaced=1">Show</a></p>{% endif %}
 {% endblock %}

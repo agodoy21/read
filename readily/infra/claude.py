@@ -42,6 +42,8 @@ class ClaudeModel:
         except anthropic.RateLimitError as error:
             raise ModelError("rate limited after retries; wait and run again") from error
         except anthropic.APIStatusError as error:
+            if "usage limit" in error.message.lower():  # the account's spending cap, not a fault in the request
+                raise ModelError("the model key has reached its usage limit; raise the limit in the Anthropic Console, or wait for it to reset") from error
             raise ModelError(f"the API returned {error.status_code}: {error.message}") from error
         except anthropic.APIConnectionError as error:
             raise ModelError("could not reach the API; check the network") from error
