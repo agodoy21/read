@@ -11,7 +11,7 @@ It is built for someone who would rather be slow than wrong: **the tool never st
 | Status | Working prototype. The form check runs end to end from the command line and the web pages. Guide extraction runs from the command line |
 | Stack | Python 3.12, `uv`, SQLite, FastAPI with server-rendered pages. No front-end build |
 | Model | One language model behind a single interface, used to split requirements and to propose quotes. It never names a verdict |
-| Tests | 192, none of which calls a real model |
+| Tests | 194, none of which calls a real model |
 
 ---
 
@@ -148,6 +148,8 @@ Eleven screens, rendered on the server.
 | **Policies** | The current revision of every policy, filterable, and each policy's pages with the sections that are searched |
 
 **Work under way.** A review being assessed, a Guide being read and a file being uploaded are shown in one small tray at the bottom left of every page, so she can leave a run and still see it end. It lists several at once, opens on hover and folds to a mark and a number. A finished task says how it went: done, done with issues (how many rows or passages could not be done) or failed (with the reason), and stays until she dismisses it. The background work reports to one registry (`readily/web/activity.py`), and the pages ask one address, `/activity`, only while something is running.
+
+**Counts that stay true.** No page is shown from a copy the browser kept: Back loads it again. The home page goes further and reloads its counts, in place, whenever anything is written, by her in another tab or by a run in the background. It asks one address, `/changes`, for a mark that moves on every write.
 
 **A hundred Guides, a hundred questionnaires.** The home page lists the newest four of each and links to the rest. The counts on every page come from two queries and one pass over the readings, however many there are, and are kept until something is written (`readily/web/remembered.py`). Measured on a copy with 100 Guides of 145 pages, 100 questionnaires and 53,700 obligations: every page under half a second.
 
@@ -413,7 +415,7 @@ Documents and requirements are identified by content hashes. "Has this changed?"
 uv run pytest
 ```
 
-192 tests pass; three of them run on the real files and are skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
+194 tests pass; three of them run on the real files and are skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
 
 The tests that matter most:
 

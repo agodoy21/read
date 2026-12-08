@@ -3,6 +3,7 @@
 import re
 import threading
 import time
+from pathlib import Path
 from urllib.parse import unquote
 
 import pytest
@@ -307,3 +308,24 @@ def test_deciding_stays_in_one_kind_while_it_lasts_and_ends_in_the_summary(clien
     assert last.headers["location"].endswith("?view=summary")  # nothing is left to decide
     assert 'class="stage on" href="?view=summary"' in client.get(f"/reviews/{FORM_ID}").text  # and that is where the review now opens
     assert "Every row is decided." in client.get(f"/reviews/{FORM_ID}?view=decide").text
+
+
+def test_a_page_is_never_shown_from_a_kept_copy_and_the_home_counts_follow_what_is_written(client, store):
+    assert client.get("/").headers["cache-control"] == "no-store" and client.get("/policies").headers["cache-control"] == "no-store"
+    assert "cache-control" not in client.get("/static/style.css").headers  # the stylesheet is named by its date, so it may be kept
+    home = client.get("/").text
+    assert all(f'data-live="{part}"' in home for part in ("flow", "guides under way", "questionnaires under way", "guides on file", "obligations on file", "policies on file"))
+    assert "fetch('/changes')" in home and "if (event.persisted) location.reload()" in home
+
+    before = client.get("/changes").json()
+    assert client.get("/changes").json() == before  # reading moves nothing
+    client.post(f"/reviews/{FORM_ID}/rows/demo-q1/decision", data={"verdict": "met"})
+    assert client.get("/changes").json() != before  # a decision is a change
+
+
+def test_the_tray_keeps_its_styles_to_itself():
+    """Its rows once shared a class name with the home page's two cards, and bent them out of shape."""
+    styles = (Path(__file__).parent.parent / "readily/web/static/style.css").read_text()
+    tray = styles[styles.index("/* Work under way: one small tray") :]
+    selectors = [line.split("{")[0] for line in tray.splitlines() if "{" in line and not line.lstrip().startswith(("@", "/*", "font-size", "from", "50%"))]
+    assert selectors and all(part.strip().startswith(".activity") for selector in selectors for part in selector.split(","))

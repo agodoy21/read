@@ -8,9 +8,10 @@
 {% block main %}
 {% if note %}<p class="note">{{ note }}</p>{% endif %}
 
+{#- The parts of this page marked data-live are counts. They are loaded again whenever anything is written; see the base page. -#}
 {#- How the work fits together. What DHCS requires comes in from the left, what DHCS asks from the right,
     and both are settled in the same place: the plan's own policies. Every station is the way in to its section. -#}
-<nav class="flow" aria-label="How the work fits together">
+<nav class="flow" aria-label="How the work fits together" data-live="flow">
   <a class="station" href="/guides">
     <span class="role">DHCS requires</span>
     <b class="count">{{ guides.guides }}</b>
@@ -65,7 +66,7 @@
         <span class="meta">Checking that it is a Guide or a letter.</span>
       </span>
     </form>
-    <div class="table">
+    <div class="table" data-live="guides under way">
       <div class="table-head"><span>Continue</span><span>Progress</span></div>
       {% for guide, numbers in guides.shelf %}
       <a class="table-row" href="/guides/{{ guide.document_id }}">
@@ -100,7 +101,7 @@
         <span class="meta">Reading its questions. Nothing is kept unless it is a Submission Review Form.</span>
       </span>
     </form>
-    <div class="table">
+    <div class="table" data-live="questionnaires under way">
       <div class="table-head"><span>Continue</span><span>Progress</span></div>
       {% for document, total, checked, decided in reviews %}
       <a class="table-row" href="/reviews/{{ document.id }}">
@@ -123,7 +124,7 @@
   <header class="card-head">
     <div class="grow">
       <h2><a href="/guides">Guides and letters</a></h2>
-      <p class="meta">What DHCS requires · {{ guides.guides }} loaded</p>
+      <p class="meta" data-live="guides on file">What DHCS requires · {{ guides.guides }} loaded</p>
     </div>
     <a class="button" href="/guides">Browse</a>
     <span class="hold" aria-hidden="true"></span>
@@ -134,7 +135,7 @@
   <header class="card-head">
     <div class="grow">
       <h2><a href="/obligations">Obligations</a></h2>
-      <p class="meta">What the plan must do · {% if guides.plan %}<span data-tip="{{ tips.guide_plan }}">{{ '{:,}'.format(guides.plan) }} from every Guide and letter</span> · {{ '{:,}'.format(guides.checked) }} checked{% if guides.todo %} · <span data-tip="{{ tips.guide_todo }}">{{ guides.todo }} to write or update</span>{% endif %}{% else %}none yet: read a Guide or a letter{% endif %}</p>
+      <p class="meta" data-live="obligations on file">What the plan must do · {% if guides.plan %}<span data-tip="{{ tips.guide_plan }}">{{ '{:,}'.format(guides.plan) }} from every Guide and letter</span> · {{ '{:,}'.format(guides.checked) }} checked{% if guides.todo %} · <span data-tip="{{ tips.guide_todo }}">{{ guides.todo }} to write or update</span>{% endif %}{% else %}none yet: read a Guide or a letter{% endif %}</p>
     </div>
     <a class="button" href="/obligations">Browse</a>
     <span class="hold" aria-hidden="true"></span>
@@ -150,7 +151,7 @@
   <header class="card-head">
     <div class="grow">
       <h2><a href="/policies">Policies</a></h2>
-      <p class="meta">{{ policies }} loaded · <span data-tip="{{ tips.medi_cal }}">{{ medi_cal }} apply to Medi-Cal</span> · <span data-tip="{{ tips.commitments }}">{{ '{:,}'.format(commitments) }} commitments</span></p>
+      <p class="meta" data-live="policies on file">{{ policies }} loaded · <span data-tip="{{ tips.medi_cal }}">{{ medi_cal }} apply to Medi-Cal</span> · <span data-tip="{{ tips.commitments }}">{{ '{:,}'.format(commitments) }} commitments</span></p>
     </div>
     <a class="button" href="/policies">Browse</a>
     <form method="post" action="/policies" enctype="multipart/form-data">

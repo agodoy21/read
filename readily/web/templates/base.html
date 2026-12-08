@@ -92,7 +92,7 @@
       keep('tray', !tray.hidden);
       if (tray.hidden) return;
       trayList.replaceChildren(...tasks.map((task) => {
-        const row = part('li', `task ${task.state}`), link = part('a', 'grow'), mark = part('i', 'mark');
+        const row = part('li', `job ${task.state}`), link = part('a', 'grow'), mark = part('i', 'mark');
         link.href = task.href;
         link.append(part('b', '', `${task.doing} ${task.name}`), part('span', 'meta', says(task)));
         row.append(mark, link);
@@ -321,10 +321,33 @@
       card.addEventListener('click', (event) => {
         if (!event.target.closest('a, button, label, input') && !getSelection().toString()) location.href = card.dataset.href;
       }));
-    // Coming back with the Back button must not find a control still "uploading".
-    window.addEventListener('pageshow', (event) => {
-      if (event.persisted) document.querySelectorAll('[data-sending]').forEach((control) => control.removeAttribute('data-sending'));
-    });
+    // Coming back with the Back button must show the page as it is now, not as the browser kept it:
+    // counts may have changed, and no control should still say "uploading".
+    window.addEventListener('pageshow', (event) => { if (event.persisted) location.reload(); });
+
+    // A page that shows counts keeps them true while it is open. Its parts marked data-live are loaded again
+    // whenever anything is written, by her in another tab or by a run in the background. Nothing else on the page moves.
+    if (document.querySelector('[data-live]')) {
+      let seen = null;
+      const current = async () => {
+        if (document.hidden) return;
+        try {
+          const { version } = await (await fetch('/changes')).json();
+          if (seen !== null && version !== seen) {
+            const now = new DOMParser().parseFromString(await (await fetch(location.href)).text(), 'text/html');
+            document.querySelectorAll('[data-live]').forEach((part) => {
+              const next = now.querySelector(`[data-live="${part.dataset.live}"]`);
+              if (next) part.replaceWith(next);
+            });
+            describe();
+          }
+          seen = version;
+        } catch { /* the server is restarting, or away: ask again next time */ }
+      };
+      current();
+      setInterval(current, 4000);
+      document.addEventListener('visibilitychange', current);
+    }
   </script>
 </body>
 </html>

@@ -200,6 +200,15 @@ def create_app(
     app.mount("/static", StaticFiles(directory=here / "static"), name="static")
     pages = Jinja2Templates(directory=here / "templates")
     add_error_pages(app, pages)
+
+    @app.middleware("http")
+    async def always_current(request: Request, call_next):
+        """A page shows counts that change, so a browser must ask for it again: on Back, and every other time."""
+        response = await call_next(request)
+        if not request.url.path.startswith("/static"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     library = wiring.library(store)
     library.fill_commitments()  # a library loaded before commitments existed is read into them now; it takes under a second
     # The real reviewer needs a key. Say so before she starts, not after.
@@ -292,6 +301,11 @@ def create_app(
         """For the host: the app is up and its database answers."""
         store.version()
         return {"ok": True}
+
+    @app.get("/changes", include_in_schema=False)
+    def changes():
+        """A mark that moves whenever anything is written. A page that shows counts asks for it, and loads its counts again when it has moved."""
+        return {"version": "-".join(map(str, store.version()))}
 
     @app.get("/")
     def home(request: Request, note: str = "", refused: str = ""):
