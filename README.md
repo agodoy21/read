@@ -11,7 +11,7 @@ It is built for someone who would rather be slow than wrong: **the tool never st
 | Status | Working prototype. The form check runs end to end from the command line and the web pages. Guide extraction runs from the command line |
 | Stack | Python 3.12, `uv`, SQLite, FastAPI with server-rendered pages. No front-end build |
 | Model | One language model behind a single interface, used to split requirements and to propose quotes. It never names a verdict |
-| Tests | 145, none of which calls a real model |
+| Tests | 150, none of which calls a real model |
 
 ---
 
@@ -130,7 +130,7 @@ Without `--only`, every question runs. `--pin` reads those policies in full for 
 
 ## The web pages
 
-Seven screens, rendered on the server.
+Eight screens, rendered on the server.
 
 | Screen | What it is for |
 |---|---|
@@ -139,6 +139,7 @@ Seven screens, rendered on the server.
 | **Review** | Filter chips, the list of rows, and one row at a time: its claims, each quote with policy and page, the closest passages that were not accepted, and the decision buttons |
 | **Guides** | The regulator's Guides and letters on file, with how many obligations fall on the plan and how many are still to write or update |
 | **One Guide** | Every passage beside the obligations read from it, a line that accounts for every passage, search, and filters: on the plan, updated this edition, new since the last edition, with a number or deadline |
+| **Obligations** | Everything the plan must do, from every Guide and letter, in one list. One line shows where it stands: evidence found, partly found, conflict, not found, not checked. A sentence two Guides share is listed once |
 | **Export** | The gap list as CSV: what to write or update, one line per claim |
 | **Policies** | The current revision of every policy, filterable, and each policy's pages with the sections that are searched |
 
@@ -329,7 +330,7 @@ Documents and requirements are identified by content hashes. "Has this changed?"
 uv run pytest
 ```
 
-145 tests pass; two of them run on a real form and is skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
+150 tests pass; two of them run on a real form and is skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
 
 The tests that matter most:
 

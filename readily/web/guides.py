@@ -8,7 +8,8 @@ review page, whose rows are the Guide's obligations on the plan.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Sequence
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -37,6 +38,8 @@ FILTERS = {
     "everyone": "Everyone",
 }
 PILES = {"nothing": "Passages with nothing", "yourself": "Read these yourself"}
+# Where an obligation stands against the policies, most pressing first. The last is one nobody has checked.
+STANDS = ("conflict", "not_found", "partial", "met", "unchecked")
 
 
 @dataclass(frozen=True)
@@ -195,22 +198,40 @@ def summary(blocks: Sequence[Block]) -> dict[str, int]:
 
 
 def add_guide_routes(
-    app: FastAPI, pages: Jinja2Templates, store: Store, data: Path, shelf: Shelf, readings: Readings, row_of: Callable, no_key: Callable
-) -> Callable[[], dict[str, int]]:
-    """Register the Guide pages. Returns the totals the home page shows."""
+    app: FastAPI, pages: Jinja2Templates, store: Store, data: Path, shelf: Shelf, readings: Readings, row_of: Callable, no_key: Callable,
+    labels: Mapping[Verdict, str],
+) -> Callable[[], dict]:
+    """Register the Guide and Obligation pages. Returns the numbers the home page shows."""
     screen = GuideScreen(*_screen_parts())
+    names = {verdict.value: name for verdict, name in labels.items()} | {"unchecked": "Not checked"}
+
+    def standing() -> tuple[list[tuple], list[tuple[str, str, int]]]:
+        """Every obligation with its review row, and how many stand where: (key, name, count), most pressing first."""
+        entries = [(obligation, row_of(obligation.requirement)) for obligation in shelf.obligations()]
+        counts = Counter(stand_of(row) for _, row in entries)
+        return entries, [(key, names[key], counts[key]) for key in STANDS]
 
     def read(guide: Guide) -> tuple[Document, list[Block] | None]:
         document = store.document(guide.document_id)
         extraction = store.extraction(guide.document_id, Extraction)
         return document, blocks_of(store, shelf, guide, document, extraction, row_of) if extraction else None
 
-    def totals() -> dict[str, int]:
-        sums = {"guides": 0, "plan": 0, "todo": 0}
-        for guide in shelf.current():
-            numbers = summary(read(guide)[1] or [])
-            sums = {"guides": sums["guides"] + 1, "plan": sums["plan"] + numbers["plan"], "todo": sums["todo"] + numbers["todo"]}
-        return sums
+    def totals() -> dict:
+        entries, stands = standing()
+        checked = sum(row.verdict is not None for _, row in entries)
+        todo = sum(row.verdict is not None and row.verdict is not Verdict.MET for _, row in entries)
+        return {"guides": len(shelf.current()), "plan": len(entries), "checked": checked, "todo": todo, "stands": stands}
+
+    @app.get("/obligations")
+    def obligations_page(request: Request, state: str = "all"):
+        """Everything the plan must do, from every Guide and letter, in one list, and where it stands."""
+        entries, stands = standing()
+        wanted = state if state in STANDS else "all"
+        return pages.TemplateResponse(request, "obligations.html", {
+            "state": wanted, "stands": stands, "total": len(entries), "guides": len(shelf.current()),
+            "checked": sum(row.verdict is not None for _, row in entries), "decided": sum(row.decided for _, row in entries),
+            "shown": [(obligation, row, STANDS[::-1].index(stand_of(row))) for obligation, row in entries if wanted in ("all", stand_of(row))],
+        })
 
     def guide_or_404(document_id: str) -> Guide:
         guide = store.guide(document_id)
@@ -314,6 +335,11 @@ def add_guide_routes(
         })
 
     return totals
+
+
+def stand_of(row) -> str:
+    """Where one obligation stands: her decision if she has made one, else what the tool found, else unchecked."""
+    return row.verdict.value if row.verdict else "unchecked"
 
 
 def _outline(kept: Sequence[tuple[Block, tuple[Entry, ...]]]) -> list[tuple[str, int, bool]]:

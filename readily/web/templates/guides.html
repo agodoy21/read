@@ -6,6 +6,7 @@
 {% block heading %}Guides and letters{% endblock %}
 {% block sub %}What DHCS requires. Each is read into obligations, and each obligation is tied to its sentence and page.{% endblock %}
 {% block actions %}
+  <a class="button" href="/obligations">All obligations</a>
   <form method="post" action="/guides" enctype="multipart/form-data">
     <label class="button">{{ icon('upload') }} Add a guide or letter
       <input type="file" name="file" accept="application/pdf" data-send hidden>

@@ -103,3 +103,25 @@ def test_a_form_question_finds_the_guide_page_it_cites_and_the_page_finds_the_qu
     assert source_of(q3, guides) is None and source_of(Requirement("q4", "No reference?", "plan", Citation("form", 1, "q")), guides) is None
     questions = Extraction(tuple(SectionResult(q.label, 1, False, (q,), None) for q in (q1, q2, q3)))
     assert asked_in(letter, [(form, questions)]) == {2: [(form, q1)]}
+
+
+def test_one_list_holds_every_obligation_on_the_plan_and_a_shared_sentence_once(store):
+    shelf = Shelf(store)
+    letter_document = Document("apl", "letter.pdf", ("ALL PLAN LETTER 25-008\nSUBJECT: CARE\nPURPOSE", "The MCP must assign a Lead Care\nManager to every Member. The MCP must cover hospice."))
+    ecm_document = guide_document()
+    letter, guide = shelf.add(letter_document), shelf.add(ecm_document)  # the Guide is newer, so it is first on the shelf
+
+    shared = "The MCP must assign a Lead Care Manager to every Member."
+    in_guide = obligation(ecm_document, "Assign a Lead Care Manager", shared, "p2·1")
+    on_dhcs = Requirement("dhcs", "Publish rates", "DHCS", Citation(ecm_document.id, 2, "Providers are required to keep records for ten years."))
+    store.save_extraction(ecm_document.id, Extraction((SectionResult("ENROLMENT", 2, True, (in_guide, on_dhcs), None),)))
+    in_letter = obligation(letter_document, "Name a Lead Care Manager", "The MCP must assign a Lead Care\nManager to every Member.")
+    hospice = obligation(letter_document, "Cover hospice", "The MCP must cover hospice.")
+    store.save_extraction(letter_document.id, Extraction((SectionResult("", 2, False, (in_letter, hospice), None),)))
+
+    listed = shelf.obligations()
+    assert [(o.requirement.text, o.guide.short_name, [g.short_name for g in o.also], o.updated) for o in listed] == [
+        ("Assign a Lead Care Manager", guide.short_name, ["APL 25-008"], True),  # once, from the Guide, naming the letter that says it too
+        ("Cover hospice", "APL 25-008", [], False),
+    ]
+    assert Shelf(store).obligations() == listed and letter in listed[0].also

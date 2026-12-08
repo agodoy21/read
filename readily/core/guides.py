@@ -3,7 +3,7 @@
 A Guide is read into obligations by `GuideExtractor` and checked against the policies by the same
 `Assessor` a form question uses. This module adds only what a Guide needs of its own:
 
-    Shelf      which Guides are on file, and whether a new file is one of them again
+    Shelf      which Guides are on file, whether a new file is one of them again, and everything they ask of the plan
     Ledger     every passage of a Guide in exactly one pile, so nothing is skipped silently
     source_of  the Guide page a form question cites
     asked_in   the form questions that cite each page of a Guide
@@ -52,6 +52,21 @@ def header(document: Document) -> tuple[str, str, str]:
     return title, dated.group(1) if dated else "", number or title
 
 
+@dataclass(frozen=True)
+class Obligation:
+    """One thing the plan must do, with every Guide and letter that says so.
+
+    It is shown as the first Guide on the shelf read it. Another Guide states the same obligation
+    only when it carries the same sentence, layout aside: anything looser would look like proof
+    that two documents agree.
+    """
+
+    guide: Guide  # where it was read
+    requirement: Requirement  # its wording, its sentence and its page there
+    updated: bool  # that Guide marks its section "(Updated …)"
+    also: tuple[Guide, ...] = ()  # other Guides and letters on file that carry the same sentence
+
+
 class Arrival(StrEnum):
     NEW = "new"  # like nothing on file
     HELD = "held"  # the same bytes are already here
@@ -94,6 +109,29 @@ class Shelf:
         guides = self._store.guides()
         replaced = {guide.replaces for guide in guides}
         return [guide for guide in guides if guide.document_id not in replaced]
+
+    def obligations(self) -> list[Obligation]:
+        """Everything the plan must do, from every current Guide that has been read, each sentence once.
+
+        A sentence two Guides share gives its obligations once, from the first of them on the shelf;
+        the other is named beside each. Obligations on DHCS, providers and others are left out.
+        """
+        guides = self.current()
+        words = {guide.document_id: squash("\n".join(self._store.document(guide.document_id).pages)) for guide in guides}
+        listed, taken = [], set()
+        for guide in guides:
+            extraction = self._store.extraction(guide.document_id, Extraction)
+            mine = set()
+            for section in extraction.sections if extraction else ():
+                for requirement in section.requirements:
+                    sentence = squash(requirement.source.quote)
+                    if requirement.actor != "plan" or sentence in taken:
+                        continue
+                    mine.add(sentence)
+                    also = tuple(other for other in guides if other is not guide and sentence in words[other.document_id])
+                    listed.append(Obligation(guide, requirement, section.updated, also))
+            taken |= mine
+        return listed
 
     def replaced_by(self, guide: Guide) -> Guide | None:
         return next((other for other in self._store.guides() if other.replaces == guide.document_id), None)

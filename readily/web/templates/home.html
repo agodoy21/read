@@ -26,7 +26,7 @@
   <header class="card-head">
     <div class="grow">
       <h2><a href="/guides">Guides and letters</a></h2>
-      <p class="meta">What DHCS requires · {{ guides.guides }} loaded{% if guides.plan %} · <span data-tip="{{ tips.guide_plan }}">{{ guides.plan }} obligations on the plan</span>{% endif %}{% if guides.todo %} · <span data-tip="{{ tips.guide_todo }}">{{ guides.todo }} to write or update</span>{% endif %}</p>
+      <p class="meta">What DHCS requires · {{ guides.guides }} loaded</p>
     </div>
     <a class="button" href="/guides">Browse</a>
     <form method="post" action="/guides" enctype="multipart/form-data">
@@ -35,6 +35,22 @@
       </label>
     </form>
   </header>
+</section>
+
+<section class="card leads" data-href="/obligations">
+  <header class="card-head">
+    <div class="grow">
+      <h2><a href="/obligations">Obligations</a></h2>
+      <p class="meta">What the plan must do · {% if guides.plan %}<span data-tip="{{ tips.guide_plan }}">{{ guides.plan }} from every Guide and letter</span> · {{ guides.checked }} checked{% if guides.todo %} · <span data-tip="{{ tips.guide_todo }}">{{ guides.todo }} to write or update</span>{% endif %}{% else %}none yet: read a Guide or a letter{% endif %}</p>
+    </div>
+    <a class="button" href="/obligations">Browse</a>
+    <span class="hold" aria-hidden="true"></span>
+  </header>
+  {% if guides.plan %}
+  <div class="line thin" role="img" aria-label="Where the plan stands">
+    {% for key, name, count in guides.stands if count %}<span class="{{ key }}" style="flex-grow: {{ count }}"></span>{% endfor %}
+  </div>
+  {% endif %}
 </section>
 
 <section class="card">

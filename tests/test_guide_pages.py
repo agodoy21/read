@@ -265,3 +265,27 @@ def test_the_guides_list_offers_a_filter_only_once_it_is_long_enough_to_need_one
     many = client.get("/guides").text
     assert "Filter by title" in many and "10 of 10 shown" in " ".join(many.split()).replace("<span id=\"shown\">10</span>", "10")
     assert 'data-text="apl 25-003: topic 3' in many
+
+
+def test_obligations_are_one_list_across_guides_with_a_line_for_where_the_plan_stands(client, store):
+    empty = client.get("/obligations").text
+    assert "Nothing here yet" in empty and "none yet: read a Guide or a letter" in client.get("/").text
+
+    where = upload(client, "ecm.pdf", guide_pdf())
+    read(client, where)
+    page = " ".join(client.get("/obligations").text.split())
+    assert "<b>10</b> obligations on the plan, from 1 guide. <b>0</b> checked against your policies" in page
+    assert 'class="unchecked" style="flex-grow: 10"' in page and "Not checked <b>10</b>" in page  # the whole line is unchecked
+    assert "The MCP shall keep a record of every referral." in page and "DHCS must publish the rates" not in page
+    assert f'href="{where}?filter=everyone#p2"' in page  # an unchecked obligation opens where it was read
+
+    document_id = where.rsplit("/", 1)[1]
+    first = store.extraction(document_id, Extraction).requirements[0]
+    client.post(f"/reviews/{document_id}/rows/{first.id}/decision", data={"verdict": "not_found"})
+    page = " ".join(client.get("/obligations").text.split())
+    assert "<b>1</b> checked against your policies, <b>1</b> decided by you" in page
+    assert 'class="not_found" style="flex-grow: 1"' in page and 'class="unchecked" style="flex-grow: 9"' in page
+    only = " ".join(client.get("/obligations?state=not_found").text.split())
+    assert '<span id="shown">1</span> of 1 shown' in only and "keep a record of every referral" not in only
+    home = " ".join(client.get("/").text.split())
+    assert 'data-href="/obligations"' in home and "10 from every Guide and letter" in home and "1 to write or update" in home

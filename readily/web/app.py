@@ -209,7 +209,7 @@ def create_app(
             raise RuntimeError(NO_KEY)
         return wiring.guide_reader(store)
 
-    guide_totals = add_guide_routes(app, pages, store, data, shelf, Readings(store, reader or guide_reader), row_of, no_key)
+    guide_totals = add_guide_routes(app, pages, store, data, shelf, Readings(store, reader or guide_reader), row_of, no_key, LABELS)
 
     def minutes_for(rows: int) -> int:
         return max(1, round(rows * SECONDS_A_QUESTION / workers / 60))
