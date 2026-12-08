@@ -73,7 +73,7 @@ A row that could not be assessed says so, and is never shown as "not found". A t
 
 ## Stack
 
-Python 3.12 with `uv`. SQLite, one file. FastAPI with pages rendered on the server, and no front-end build. The model sits behind one interface, so every rule is tested with a fake: 210 tests, none of which calls a model.
+Python 3.12 with `uv`. SQLite, one file. FastAPI with pages rendered on the server, and no front-end build. The model sits behind one interface, so every rule is tested with a fake: 213 tests, none of which calls a model.
 
 ## Deploying
 

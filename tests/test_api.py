@@ -283,9 +283,11 @@ def test_a_review_has_two_parts_and_a_row_is_in_exactly_one_of_them(client):
     assert "1Decide4 left" in words(decide.text) and "row=demo-q3" not in decide.text  # a decided row has left the queue
     summary = client.get(f"/reviews/{FORM_ID}?view=summary")
     said = words(summary.text)
-    assert "You decided 1 of 5. 4 still to decide." in said and "You decided All 1 Evidence found 0 Partly found 1 Not found 0 Conflict 0" in said  # by her decision, not the tool's
-    assert "row=demo-q3" in summary.text and "row=demo-q1" not in summary.text
-    assert "You decided Partly found. The tool found not found." in said and "Change it to" in said and 'id="accept"' not in summary.text
+    assert "You decided 1 of 5. 4 still to decide." in said
+    assert "Your decisions All 1 Evidence found 0 Partly found 1 Not found 0 Conflict 0 Differs from the tool 1 No sentence on file 1" in said  # by her decision, not the tool's
+    assert "row=demo-q3" in summary.text and "row=demo-q1" not in summary.text and 'id="accept"' not in summary.text
+    opened = client.get(f"/reviews/{FORM_ID}?row=demo-q3")  # a decision is opened from the summary to change it
+    assert "You decided Partly found. The tool found not found." in words(opened.text) and "Change it to" in opened.text and "Back to the summary" in opened.text
 
 
 def test_a_link_to_a_row_opens_the_part_that_row_is_in(client):
@@ -442,3 +444,24 @@ def test_the_sentence_search_narrows_by_kind_by_program_and_by_policy(client):
     assert {hit["number"] for hit in find(policy="EX.200 · Member Notices", limit=50)["found"]} == {"EX.200"}
     assert find(policy="ZZ.999") == {"found": [], "total": 0}  # a policy that is not in the library
     assert len(find(limit=1)["found"]) == 1 and find(limit=1)["total"] == everything["total"]  # the count is of everything found
+
+
+def test_the_summary_says_what_the_deciding_has_come_to_and_each_decision_can_be_reopened(client):
+    for row, verdict in (("demo-q1", "met"), ("demo-q2", "partial"), ("demo-q3", "met"), ("demo-q4", "not_found")):
+        client.post(f"/reviews/{FORM_ID}/rows/{row}/decision", data={"verdict": verdict})
+    page = client.get(f"/reviews/{FORM_ID}?view=summary").text
+    said = words(page)
+    for heading in ("What you decided", "Worth a second look", "For the policy owners", "Where the evidence came from", "Still to decide", "Your decisions"):
+        assert heading in said
+    assert "Decided differently from the tool2" in said and "With no sentence on file1" in said  # Q3 claims more than was proved; Q4 was lowered, which needs no sentence
+    assert "To updateEX.1001" in said and "Open the gap list" in said and "Continue deciding" in said
+    assert page.count('class="table-row decision-row"') == 4 and 'class="split review' not in page  # a summary, not the rows over again
+    assert 'data-sorts="a.decision-row"' in page and 'data-filters="a.decision-row"' in page
+
+    word = client.get(f"/reviews/{FORM_ID}?view=summary&filter=word").text
+    assert word.count('class="table-row decision-row"') == 1 and "row=demo-q3" in word and "No sentence on file" in word
+    assert client.get(f"/reviews/{FORM_ID}?view=summary&filter=changed").text.count('class="table-row decision-row"') == 2
+
+    client.post(f"/reviews/{FORM_ID}/rows/demo-q3/decision", data={"verdict": "met", "view": "summary", "policy": "EX.100", "quote": SENTENCE})
+    completed = words(client.get(f"/reviews/{FORM_ID}?view=summary").text)
+    assert "With no sentence on file0" in completed and "Your sentence · EX.100, page 1" in completed  # put on file, it no longer stands out

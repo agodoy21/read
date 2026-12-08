@@ -30,22 +30,140 @@
   <span class="made" role="img" aria-label="{{ done }} of {{ total }} decided"><span class="meta">{{ done }} of {{ total }} decided</span><span class="bar" style="--done: {{ (100 * done / total)|round(1) if total else 0 }}%"></span></span>
 </nav>
 
-{% if view == 'summary' and done %}
+{% if report %}
+{#- The summary is not the decided rows over again. It says what the deciding has come to: what she decided, what in it
+    is worth a second look, what the policy owners now have to do, which policies carried the answers, and what is left.
+    Under it, every decision is one line she can open to change it or to put a sentence behind it. See core/summary.py. -#}
 <section class="standing">
-  <p class="standing-words">You decided <b>{{ done }}</b> of {{ total }}{% if left %}. <a href="?view=decide">{{ left }} still to decide</a>{% endif %}.</p>
+  <p class="standing-words">You decided <b>{{ done }}</b> of {{ total }}. {% if left %}<a href="?view=decide">{{ left }} still to decide</a>.{% else %}Every row is decided.{% endif %}</p>
   <div class="line" role="img" aria-label="What you decided">
     {% for key, name, count in standing if count %}<span class="{{ key }}" style="flex-grow: {{ count }}" data-tip="{{ count }} {{ name|lower }}"></span>{% endfor %}
   </div>
 </section>
-{% endif %}
 
-{% if not rows and filter == 'all' %}
+<div class="insights">
+  <section class="card insight">
+    <h3>What you decided</h3>
+    <ul class="tally">
+      {% for verdict, name in verdicts.items() %}
+      <li><a class="item" href="?view=summary&filter={{ verdict.value }}#decisions"><i class="dot {{ verdict.value }}"></i>{{ name }}<b>{{ report.by_decision[verdict] }}</b></a></li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="card insight">
+    <h3>Worth a second look</h3>
+    {% if report.changed %}
+    <ul class="tally">
+      <li><a class="item" href="?view=summary&filter=changed#decisions" data-tip="{{ tips.changed }}">Decided differently from the tool<b>{{ report.changed|length }}</b></a></li>
+      <li><a class="item" href="?view=summary&filter=word#decisions" data-tip="{{ tips.word }}">With no sentence on file<b>{{ report.on_her_word|length }}</b></a></li>
+    </ul>
+    {% if report.on_her_word %}<p class="meta">Open one and use <b>Help me find it</b> to put its sentence on file.</p>{% endif %}
+    {% else %}
+    <p class="meta">Nothing stands out. Every decision so far agrees with what the tool found.</p>
+    {% endif %}
+  </section>
+
+  <section class="card insight">
+    <h3>For the policy owners</h3>
+    {% if report.to_do %}
+    <ul class="tally">
+      {% for action, policy, count in report.to_do[:4] %}
+      <li><span class="item"><span class="state {{ 'partial' if action == 'update' else 'conflict' if action == 'fix' else '' }}" data-tip="{{ tips[action] }}">To {{ action }}</span>{{ policy or ('a new policy' if action == 'write' else 'policy not named') }}<b>{{ count }}</b></span></li>
+      {% endfor %}
+    </ul>
+    <p class="meta">{% if report.to_do|length > 4 %}And {{ report.to_do|length - 4 }} more. {% endif %}<a href="/reviews/{{ document.id }}/export">Open the gap list</a></p>
+    {% else %}
+    <p class="meta">Nothing to write or update. Every decision so far is fully evidenced.</p>
+    {% endif %}
+  </section>
+
+  <section class="card insight">
+    <h3>Where the evidence came from</h3>
+    {% if report.answered_by %}
+    <ul class="tally">
+      {% for policy, count in report.answered_by %}
+      <li><a class="item" href="/policies/{{ policy.id }}" title="{{ policy.policy.title }}"><span class="clip"><b>{{ policy.policy.number }}</b> {{ policy.policy.title }}</span><b>{{ count }}</b></a></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="meta">No decision so far rests on a policy.</p>
+    {% endif %}
+  </section>
+
+  {% if left %}
+  <section class="card insight next">
+    <h3>Still to decide</h3>
+    <ul class="tally">
+      {% for key, name in [('conflict', 'Conflict'), ('met', 'Evidence found'), ('partial', 'Partly found'), ('not_found', 'Not found')] if report.left[key] %}
+      <li><a class="item" href="?view=decide&filter={{ key }}"><i class="dot {{ key }}"></i>{{ name }}<b>{{ report.left[key] }}</b></a></li>
+      {% endfor %}
+      {% if report.left['unassessed'] %}<li><a class="item" href="?view=decide"><i class="dot not_run"></i>Not assessed yet<b>{{ report.left['unassessed'] }}</b></a></li>{% endif %}
+    </ul>
+    <a class="button primary" href="?view=decide">Continue deciding</a>
+  </section>
+  {% endif %}
+</div>
+
+<div class="pinned" data-pinned id="decisions">
+<nav class="chips" data-region="chips">
+  <span class="says">Your decisions</span>
+  {% for key, name, count in chips %}
+  <a class="chip {{ 'on' if key == filter }}" href="?view=summary&filter={{ key }}" data-swap>{% if key != 'all' %}<i class="dot {{ key }}"></i>{% endif %}{{ name }} <b>{{ count }}</b></a>
+  {% endfor %}
+  <a class="chip pile {{ 'on' if filter == 'changed' }}" href="?view=summary&filter=changed" data-swap data-tip="{{ tips.changed }}">Differs from the tool <b>{{ report.changed|length }}</b></a>
+  <a class="chip pile {{ 'on' if filter == 'word' }}" href="?view=summary&filter=word" data-swap data-tip="{{ tips.word }}">No sentence on file <b>{{ report.on_her_word|length }}</b></a>
+</nav>
+<section class="card pinned-card">
+  <header class="card-head">
+    <div>
+      <h2>Your decisions</h2>
+      <p class="meta" data-region="count"><span id="shown">{{ rows|length }}</span> of {{ rows|length }} shown. Open one to change it, or to put its sentence on file.</p>
+    </div>
+    <input type="search" name="narrow" data-filters="a.decision-row" placeholder="Filter by question, policy or note" autocomplete="off">
+  </header>
+  <div class="table-head decision-row" data-sorts="a.decision-row">
+    <button type="button" class="sort" data-sort="number">Row</button>
+    <button type="button" class="sort">Question</button>
+    <button type="button" class="sort">The tool found</button>
+    <button type="button" class="sort">You decided</button>
+    <button type="button" class="sort">Behind it</button>
+    <button type="button" class="sort" data-sort="number"><span class="end">Decided</span></button>
+  </div>
+</section>
+</div>
+<section class="card pinned-rest">
+  <div class="table" data-region="rows" data-list>
+    {% for row in rows %}
+    {% set d = row.decisions[-1] %}
+    <a class="table-row decision-row" href="?row={{ row.requirement.id }}" data-text="{{ (row.requirement.label ~ ' ' ~ row.requirement.text ~ ' ' ~ d.note ~ ' ' ~ (cite(d.evidence) if d.evidence else d.cited))|lower }}">
+      <b data-value="{{ loop.index }}">{{ row.requirement.label }}</b>
+      <span class="asks">{{ row.requirement.text|truncate(170, false, '…') }}</span>
+      <span>{% if row.finding %}<span class="state {{ row.finding.verdict.value }}">{{ verdicts[row.finding.verdict] }}</span>{% endif %}</span>
+      <span><span class="state {{ d.verdict.value }}">{{ verdicts[d.verdict] }}</span>{% if row in report.changed %}<span class="meta changed">changed</span>{% endif %}</span>
+      <span class="meta">
+        {%- if d.evidence %}Your sentence · {{ cite(d.evidence) }}
+        {%- elif row in report.on_her_word %}<span class="state partial">No sentence on file</span>
+        {%- elif row.finding and row.finding.cited_documents %}The tool's quotes
+        {%- else %}Nothing was found{% endif %}
+        {%- if d.note %}<br>{{ d.note|truncate(70, false, '…') }}{% endif %}</span>
+      <span class="meta" data-value="{{ d.decided_at.timestamp() }}">{{ d.decided_at.strftime('%d %b, %H:%M') }}</span>
+    </a>
+    {% else %}
+    <p class="empty">No decision of this kind.</p>
+    {% endfor %}
+    <p class="empty" id="none" hidden>No decision matches that filter.</p>
+  </div>
+</section>
+
+{% elif not rows and filter == 'all' %}
 <section class="card"><p class="empty">
   {% if view == 'summary' %}Nothing decided yet. What you decide under Decide is gathered here, and it is what the export holds.<br><a href="?view=decide">Go to Decide</a>
   {% elif total %}Every row is decided.<br><a href="?view=summary">See the summary</a>
   {% else %}This review has no rows.{% endif %}
 </p></section>
 {% else %}
+{% if view == 'summary' %}<p class="back"><a href="?view=summary#decisions">← Back to the summary</a></p>{% endif %}
 <nav class="chips">
   <span class="says">{{ 'You decided' if view == 'summary' else 'The tool found' }}</span>
   {% for key, name, count in chips %}

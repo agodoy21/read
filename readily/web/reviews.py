@@ -21,6 +21,7 @@ from readily.core.leads import leads_for
 from readily.core.screen import FormScreen, Refused
 from readily.core.search import Glossary, KeywordRetriever, PinnedPolicies, likely_policies
 from readily.core.sources import Extraction, QuestionnaireParser
+from readily.core.summary import differs, rests_on_her_word, summarise
 from readily.core.verify import locate
 from readily.domain import Citation, Decision, Document, Guide, PolicyHeader, Requirement, Verdict
 from readily.web.guides import scopes_of
@@ -30,6 +31,8 @@ from readily.web.services import At, Services
 router = APIRouter()
 SCREEN = FormScreen(PdfLoader(), QuestionnaireParser())
 VIEWS = ("decide", "summary")  # a review has two parts that are never mixed: the rows still to decide, and what she decided
+# The two lists a summary points at, beside her decisions by verdict: what to look at again, and what to complete.
+SECOND_LOOKS = {"changed": ("Differs from the tool", differs), "word": ("No sentence on file", rests_on_her_word)}
 NO_POLICIES = "Add your policies first. A form is checked against them."
 SECONDS_A_QUESTION = 15  # measured on the real form, 8 Dec 2026: 64 questions, four at a time, about 4 minutes
 
@@ -204,9 +207,10 @@ def review_page(request: Request, at: At, document_id: str, view: str = "", filt
     counts = Counter(r.key for r in mine)
     kinds = [verdict.value for verdict in LABELS] + [kind for kind in PENDING if counts[kind]]
     names = {verdict.value: name for verdict, name in LABELS.items()} | PENDING
-    wanted = filter if filter in kinds else "all"
-    shown = [r for r in mine if wanted in ("all", r.key)]
-    current = picked or (shown[0] if shown else None)
+    report = summary and picked is None  # the summary itself; one decided row, opened from it, is the row page
+    wanted = filter if filter in kinds or (report and filter in SECOND_LOOKS) else "all"
+    shown = [r for r in mine if SECOND_LOOKS[wanted][1](r)] if wanted in SECOND_LOOKS else [r for r in mine if wanted in ("all", r.key)]
+    current = picked or (shown[0] if shown and not report else None)
     ids = [r.requirement.id for r in shown]
     at_row = ids.index(current.requirement.id) if current and current.requirement.id in ids else -1
     decided = Counter(r.verdict.value for r in rows if r.decided)
@@ -222,6 +226,8 @@ def review_page(request: Request, at: At, document_id: str, view: str = "", filt
             "earlier": earlier_decision(at, guide, current.requirement) if current else None,
             "leads": leads_for(current.requirement, current.finding, store) if current and current.finding else [],  # where to look by hand
             "view": "summary" if summary else "decide",
+            "report": summarise(store, rows) if report and left < len(rows) else None,
+            "second_looks": [(key, name) for key, (name, _) in SECOND_LOOKS.items()],
             "rows": shown,
             "current": current,
             "previous": ids[at_row - 1] if at_row > 0 else None,

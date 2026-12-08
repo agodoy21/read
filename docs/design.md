@@ -82,6 +82,7 @@ readily/
     verify.py     QuoteVerifier: proves a quote is on its page. No model
     assess.py     Assessor: one requirement to one Finding
     answers.py    Answer: one requirement with what the tool found and what she decided. The words for each verdict
+    summary.py    what a review comes to: her decisions, what stands out in them, what is left
     leads.py      where to look by hand: the searches worth trying first for one row, built with no model
     gaps.py       what her decisions ask of the policy owners: the gap list, its summary by policy, the warning about an older letter
     review.py     ComplianceReview: reuses decided findings when that is safe. assess_all: the one way many requirements are assessed
@@ -168,7 +169,7 @@ Documents and requirements are identified by content hashes. "Has this changed?"
 uv run pytest
 ```
 
-210 tests pass; three of them run on the real files and are skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
+213 tests pass; three of them run on the real files and are skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
 
 The tests that matter most:
 
