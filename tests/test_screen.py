@@ -10,8 +10,7 @@ from readily.core.screen import FormScreen, Refused
 from readily.core.sources import QuestionnaireParser
 
 FORM = (
-    "SUBMISSION REVIEW FORM\nReview Findings:\n1. Does the P&P state that hospice is provided upon\nelection?\n"
-    "(Reference: APL 25-008, page 1)\n Yes   No\nCitation:\n",
+    "SUBMISSION REVIEW FORM\nReview Findings:\n1. Does the P&P state that hospice is provided upon\nelection?\n(Reference: APL 25-008, page 1)\n Yes   No\nCitation:\n",
     "2. Does the P&P state that Members remain enrolled?\n(Reference: APL 25-008, pages 1-2)\n Yes   No\nCitation:\n"
     "3. Does the P&P regarding audits allow inspection of records?\n(Reference: APL 25-008, page 16)",
 )

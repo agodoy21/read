@@ -13,7 +13,6 @@ import re
 import threading
 from collections import Counter
 from collections.abc import Callable, Collection
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,17 +24,21 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from readily import wiring
-from readily.config import SETTINGS
+from readily.config import DATA, SETTINGS
+from readily.core.commitments import quoted_by
 from readily.core.guides import Shelf, source_of
-from readily.core.ingest import POLICY_SECTIONS, PdfLoader, Sectioner
+from readily.core.ingest import PdfLoader
 from readily.core.library import Library
-from readily.core.review import ComplianceReview
+from readily.core.review import ComplianceReview, assess_all
 from readily.core.screen import FormScreen, Refused
 from readily.core.search import Glossary, KeywordRetriever, PinnedPolicies, likely_policies
 from readily.core.sources import Extraction, QuestionnaireParser
 from readily.domain import Citation, Decision, Document, Finding, Guide, PolicyHeader, Requirement, Verdict
 from readily.infra.store import Store
+from readily.web.commitments import add_commitment_routes
+from readily.web.gate import HEALTH, add_gate
 from readily.web.guides import GuideReader, Readings, add_guide_routes, scopes_of
+from readily.web.remembered import Remembered
 
 # The tool never says "compliant". It says what it found; the analyst decides.
 LABELS = {
@@ -50,6 +53,7 @@ FILTERS = ("todo", "met", "partial", "not_found", "conflict", "error", "all")
 ACTIONS = {Verdict.NOT_FOUND: "write", Verdict.PARTIAL: "update", Verdict.CONFLICT: "fix"}
 NO_KEY = "No model key is set. Add ANTHROPIC_API_KEY to .env, restart, then press Run."
 NO_POLICIES = "Add your policies first. A form is checked against them."
+UNDER_WAY = 4  # how many Guides, and how many questionnaires, the home page lists; the rest are on their own pages
 SECONDS_A_QUESTION = 15  # measured on the real form, 8 Dec 2026: 64 questions, four at a time, about 4 minutes
 
 _LETTER = re.compile(r"APL\s*(\d{2})\s*-\s*(\d{3})")
@@ -144,19 +148,14 @@ class Runs:
             wanted = [r for r in self._requirements(document_id) if only is None or r.id in only]
             waiting = [r for r in wanted if not self._store.finding(r.id)]
             self._queued |= {r.id for r in waiting}
-            with ThreadPoolExecutor(self._workers) as pool:
-                list(pool.map(lambda requirement: self._one(review, requirement), waiting))
+            for result in assess_all(review.finding_for, waiting, self._workers):
+                self._queued.discard(result.requirement.id)
+                if result.error:  # one failed row does not stop the rest, and never passes as "not found"
+                    self._errors[result.requirement.id] = result.error
+                else:
+                    self._errors.pop(result.requirement.id, None)
         finally:
             self._running.discard(document_id)
-
-    def _one(self, review: ComplianceReview, requirement: Requirement) -> None:
-        try:
-            review.finding_for(requirement)
-            self._errors.pop(requirement.id, None)
-        except Exception as error:  # one failed row must not stop the rest, or pass as "not found"
-            self._errors[requirement.id] = str(error)
-        finally:
-            self._queued.discard(requirement.id)
 
 
 def form_review(store: Store, library: Library, document_id: str, parts: Collection[str] = ()) -> ComplianceReview:
@@ -169,17 +168,21 @@ def form_review(store: Store, library: Library, document_id: str, parts: Collect
 
 def create_app(
     store: Store,
-    data: Path = Path("data"),
+    data: Path = DATA,
     review: Callable[[str], ComplianceReview] | None = None,
     parts: Collection[str] = (),
     workers: int = SETTINGS.review_workers,
     reader: Callable[[], GuideReader] | None = None,
+    password: str | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Readily · Every answer, proven on the page")
+    if password:
+        add_gate(app, password)
     here = Path(__file__).parent
     app.mount("/static", StaticFiles(directory=here / "static"), name="static")
     pages = Jinja2Templates(directory=here / "templates")
-    library = Library(store, Sectioner(keep=POLICY_SECTIONS))
+    library = wiring.library(store)
+    library.fill_commitments()  # a library loaded before commitments existed is read into them now; it takes under a second
     # The real reviewer needs a key. Say so before she starts, not after.
     no_key = lambda: NO_KEY if review is None and not os.environ.get("ANTHROPIC_API_KEY") else None  # noqa: E731
     shelf = Shelf(store)
@@ -196,6 +199,7 @@ def create_app(
     screen = FormScreen(PdfLoader(), QuestionnaireParser())
     pages.env.globals["cite"] = lambda citation: cite(store, citation)
     pages.env.globals["asset"] = lambda name: asset(here / "static", name)
+    pages.env.globals["commitment_of"] = lambda citation: next(iter(quoted_by(store.commitments_of(citation.document_id), citation)), None)
 
     def row_of(requirement: Requirement) -> Row:
         found = store.finding(requirement.id)
@@ -209,7 +213,22 @@ def create_app(
             raise RuntimeError(NO_KEY)
         return wiring.guide_reader(store)
 
-    guide_totals = add_guide_routes(app, pages, store, data, shelf, Readings(store, reader or guide_reader), row_of, no_key, LABELS)
+    remembered = Remembered(store)
+    relied = add_commitment_routes(app, pages, store, data, file_of, remembered)
+    guide_totals = add_guide_routes(app, pages, store, data, shelf, Readings(store, reader or guide_reader), row_of, no_key, LABELS, remembered)
+
+    def questionnaires() -> list[tuple[Document, int, int, int]]:
+        """Every questionnaire with its (questions, checked, decided), newest first. Two queries, however many there are."""
+
+        def count() -> list[tuple[Document, int, int, int]]:
+            found, decided = store.found(), store.decided()
+            listed = []
+            for form in store.reviews():
+                ids = [question.id for question in store.extraction(form.id, Extraction).requirements]
+                listed.append((form, len(ids), sum(i in found or i in decided for i in ids), sum(i in decided for i in ids)))
+            return listed
+
+        return remembered("questionnaires", count)
 
     def minutes_for(rows: int) -> int:
         return max(1, round(rows * SECONDS_A_QUESTION / workers / 60))
@@ -247,18 +266,35 @@ def create_app(
         decisions = store.decisions(before.id) if before else []
         return (store.guide(guide.replaces).edition, decisions[-1].verdict) if decisions else None
 
+    @app.get(HEALTH, include_in_schema=False)
+    def health():
+        """For the host: the app is up and its database answers."""
+        store.version()
+        return {"ok": True}
+
     @app.get("/")
     def home(request: Request, note: str = "", refused: str = ""):
-        policies = library.current()
-        reviews = [(d, rows_of(d.id)) for d in store.reviews()]
-        return pages.TemplateResponse(request, "home.html", {
-            "note": note,
-            "refused": refused,  # why the last upload was not taken as a form
-            "guides": guide_totals(),
-            "policies": len(policies),
-            "medi_cal": sum("Medi-Cal" in p.policy.programs for p in policies),
-            "reviews": [(d, len(rows), sum(r.decided for r in rows)) for d, rows in reviews],
-        })
+        policies, forms = library.current(), questionnaires()
+        return pages.TemplateResponse(
+            request,
+            "home.html",
+            {
+                "note": note,
+                "refused": refused,  # why the last upload was not taken as a form
+                "commitments": sum(store.commitment_counts().values()),
+                "guides": guide_totals(UNDER_WAY),
+                "policies": len(policies),
+                "medi_cal": sum("Medi-Cal" in p.policy.programs for p in policies),
+                # The newest few of each are on the page; every one of them is a click away.
+                "reviews": forms[:UNDER_WAY],
+                "asked": {"forms": len(forms), "questions": sum(f[1] for f in forms), "decided": sum(f[3] for f in forms)},
+            },
+        )
+
+    @app.get("/reviews")
+    def reviews_page(request: Request):
+        """Every questionnaire on file and how far each has got."""
+        return pages.TemplateResponse(request, "reviews.html", {"rows": questionnaires()})
 
     @app.post("/policies")
     def add_policies(files: list[UploadFile]):
@@ -274,25 +310,18 @@ def create_app(
         current = library.current()
         medi_cal = [p for p in current if "Medi-Cal" in p.policy.programs]
         other = [p for p in current if "Medi-Cal" not in p.policy.programs]
-        return pages.TemplateResponse(request, "policies.html", {
-            "note": note,
-            "program": program,
-            "policies": {"medi-cal": medi_cal, "other": other}.get(program, current),
-            "chips": [("all", "All", len(current)), ("medi-cal", "Medi-Cal", len(medi_cal)), ("other", "Other programs", len(other))],
-        })
-
-    @app.get("/policies/{document_id}")
-    def policy_page(request: Request, document_id: str):
-        document = store.document(document_id)
-        if document is None or document.policy is None:
-            raise HTTPException(404, "no such policy")
-        return pages.TemplateResponse(request, "policy.html", {
-            "document": document,
-            "current": store.is_current(document_id),
-            # What is searched for evidence, as (section, page), in reading order.
-            "outline": list(dict.fromkeys((p.section, p.page) for p in store.passages_of(document_id))),
-            "has_file": file_of(data, document) is not None,
-        })
+        return pages.TemplateResponse(
+            request,
+            "policies.html",
+            {
+                "note": note,
+                "program": program,
+                "policies": {"medi-cal": medi_cal, "other": other}.get(program, current),
+                "commitments": store.commitment_counts(),
+                "relied": {document_id: len(ids) for document_id, ids in relied().items()},
+                "chips": [("all", "All", len(current)), ("medi-cal", "Medi-Cal", len(medi_cal)), ("other", "Other programs", len(other))],
+            },
+        )
 
     @app.post("/reviews")
     def new_review(file: UploadFile):
@@ -327,20 +356,24 @@ def create_app(
         lead = [policy.number for policy, _, count in suggestions if count * 2 >= len(rows)][:1]
         pinned = store.pins(document_id) if started else lead
         waiting = sum(r.finding is None for r in rows)
-        return pages.TemplateResponse(request, "pins.html", {
-            "document": store.document(document_id),
-            "note": note,
-            "no_key": no_key(),
-            "first": [r.requirement for r in rows[:3]],  # enough for her to see it is her form
-            "minutes": minutes_for(waiting),
-            "suggestions": suggestions,
-            "pinned": pinned,
-            "extra": ", ".join(n for n in pinned if n not in {policy.number for policy, _, _ in suggestions}),
-            "guide": guide,
-            "scopes": [(key, name, len(ids), minutes_for(len(ids))) for key, name, ids in scopes(document_id)] if guide else [],
-            "total": len(rows),
-            "started": started,
-        })
+        return pages.TemplateResponse(
+            request,
+            "pins.html",
+            {
+                "document": store.document(document_id),
+                "note": note,
+                "no_key": no_key(),
+                "first": [r.requirement for r in rows[:3]],  # enough for her to see it is her form
+                "minutes": minutes_for(waiting),
+                "suggestions": suggestions,
+                "pinned": pinned,
+                "extra": ", ".join(n for n in pinned if n not in {policy.number for policy, _, _ in suggestions}),
+                "guide": guide,
+                "scopes": [(key, name, len(ids), minutes_for(len(ids))) for key, name, ids in scopes(document_id)] if guide else [],
+                "total": len(rows),
+                "started": started,
+            },
+        )
 
     @app.post("/reviews/{document_id}/pins")
     def save_pins(document_id: str, numbers: list[str] = Form([]), more: str = Form(""), scope: str = Form("")):
@@ -364,25 +397,29 @@ def create_app(
         counts = Counter(r.key for r in rows) | Counter(todo=sum(not r.decided for r in rows), all=len(rows))
         guide = store.guide(document_id)
         asks = current.requirement if current and not guide else None
-        return pages.TemplateResponse(request, "review.html", {
-            "document": store.document(document_id),
-            "guide": guide,
-            "source": traced(asks) if asks else None,  # the Guide page a form question cites
-            "earlier": earlier_decision(guide, current.requirement) if current else None,
-            "rows": shown,
-            "current": current,
-            "previous": ids[at - 1] if at > 0 else None,
-            "following": ids[at + 1] if 0 <= at < len(ids) - 1 else None,
-            "filter": filter,
-            "chips": [(f, LABELS.get(_verdict(f)) or {"todo": "To do", "error": "Could not assess", "all": "All"}[f], counts[f]) for f in FILTERS],
-            "read": sum(r.finding is not None for r in rows),
-            "total": len(rows),
-            "running": runs.running(document_id),
-            "blocked": runs.blocked(document_id),
-            "notice": predates_notice(store, rows),
-            "pinned": [d.policy.number for d in PinnedPolicies(store, store.pins(document_id)).documents()],
-            "verdicts": LABELS,
-        })
+        return pages.TemplateResponse(
+            request,
+            "review.html",
+            {
+                "document": store.document(document_id),
+                "guide": guide,
+                "source": traced(asks) if asks else None,  # the Guide page a form question cites
+                "earlier": earlier_decision(guide, current.requirement) if current else None,
+                "rows": shown,
+                "current": current,
+                "previous": ids[at - 1] if at > 0 else None,
+                "following": ids[at + 1] if 0 <= at < len(ids) - 1 else None,
+                "filter": filter,
+                "chips": [(f, LABELS.get(_verdict(f)) or {"todo": "To do", "error": "Could not assess", "all": "All"}[f], counts[f]) for f in FILTERS],
+                "read": sum(r.finding is not None for r in rows),
+                "total": len(rows),
+                "running": runs.running(document_id),
+                "blocked": runs.blocked(document_id),
+                "notice": predates_notice(store, rows),
+                "pinned": [d.policy.number for d in PinnedPolicies(store, store.pins(document_id)).documents()],
+                "verdicts": LABELS,
+            },
+        )
 
     @app.post("/reviews/{document_id}/run")
     def run(document_id: str):
@@ -409,12 +446,16 @@ def create_app(
         text = document.page(number) if document else None
         if text is None:
             raise HTTPException(404, "no such page")
-        return pages.TemplateResponse(request, "page.html", {
-            "document": document,
-            "number": number,
-            "parts": split_at(text, quote),
-            "has_file": file_of(data, document) is not None,
-        })
+        return pages.TemplateResponse(
+            request,
+            "page.html",
+            {
+                "document": document,
+                "number": number,
+                "parts": split_at(text, quote),
+                "has_file": file_of(data, document) is not None,
+            },
+        )
 
     @app.get("/documents/{document_id}/file")
     def file(document_id: str):
@@ -427,13 +468,17 @@ def create_app(
     @app.get("/reviews/{document_id}/export")
     def export_page(request: Request, document_id: str):
         rows = rows_of(document_id)
-        return pages.TemplateResponse(request, "export.html", {
-            "document": store.document(document_id),
-            "total": len(rows),
-            "decided": sum(r.decided for r in rows),
-            "gaps": sum(r.decided and r.verdict is not Verdict.MET for r in rows),
-            "todo": to_do(store, rows),
-        })
+        return pages.TemplateResponse(
+            request,
+            "export.html",
+            {
+                "document": store.document(document_id),
+                "total": len(rows),
+                "decided": sum(r.decided for r in rows),
+                "gaps": sum(r.decided and r.verdict is not Verdict.MET for r in rows),
+                "todo": to_do(store, rows),
+            },
+        )
 
     @app.get("/reviews/{document_id}/export.csv")
     def export_csv(document_id: str):

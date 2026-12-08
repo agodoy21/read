@@ -57,20 +57,34 @@ class LabelError(ValueError):
 class Labels:
     """The answer key. The only class that knows the file's format."""
 
-    def __init__(self, labels: Iterable[Label], unlabelled: Collection[str] = ()):
+    def __init__(
+        self,
+        labels: Iterable[Label],
+        unlabelled: Collection[str] = (),
+        sets: Mapping[str, Split] | None = None,
+        quotes: Mapping[str, Collection[tuple[str, str]]] | None = None,
+    ):
         self._by_question = {label.question: label for label in labels}
         self.unlabelled = frozenset(unlabelled)  # questions in the file that nobody has answered yet
+        self._sets = dict(sets) if sets else {question: label.split for question, label in self._by_question.items()}
+        self._quotes = {question: tuple(found) for question, found in (quotes or {}).items()}
 
     @classmethod
     def read(cls, path: Path) -> Labels:
         """Rows for one question are merged, so a question with two valid places has two rows."""
         merged: dict[str, Label] = {}
         blank: set[str] = set()
+        sets: dict[str, Split] = {}
+        quotes: dict[str, list[tuple[str, str]]] = {}
         with path.open(newline="", encoding="utf-8-sig") as file:
             for line, row in enumerate(csv.DictReader(file), start=2):
                 question = (row.get("question") or "").strip()
                 if not question:
                     continue
+                if (named := (row.get("split") or "").strip().lower()) in Split._value2member_map_:
+                    sets[question] = Split(named)
+                if (row.get("quote") or "").strip() and (row.get("policy") or "").strip():
+                    quotes.setdefault(question, []).append((row["policy"].strip(), row["quote"]))
                 if not (row.get("verdict") or "").strip():
                     blank.add(question)
                     continue
@@ -78,10 +92,19 @@ class Labels:
                 if earlier and (earlier.split, earlier.verdict) != (label.split, label.verdict):
                     raise LabelError(f"line {line}: {question} is already {earlier.split} / {earlier.verdict}")
                 merged[question] = replace(label, places=label.places | earlier.places) if earlier else label
-        return cls(merged.values(), blank - merged.keys())
+        return cls(merged.values(), blank - merged.keys(), sets, quotes)
 
     def of(self, split: Split) -> dict[str, Label]:
         return {question: label for question, label in self._by_question.items() if label.split is split}
+
+    def questions(self, split: Split) -> frozenset[str]:
+        """Every question the file places in a set, answered or not. The sealed set is mostly unanswered."""
+        return frozenset(question for question, named in self._sets.items() if named is split)
+
+    def accepted(self, split: Split) -> dict[str, tuple[tuple[str, str], ...]]:
+        """For each question of a set that the key calls met or partial: the (policy, quote) pairs it accepts as evidence."""
+        proven = {q for q, label in self.of(split).items() if label.verdict in (Verdict.MET, Verdict.PARTIAL)}
+        return {question: found for question, found in self._quotes.items() if question in proven}
 
     @staticmethod
     def blank(requirements: Iterable[Requirement], tune: Collection[str] | None = None) -> str:
@@ -258,6 +281,31 @@ class History:
         return len(list((self._folder / "runs").glob(f"*-{split}.json")))
 
 
+class Answers:
+    """The answers an evaluation scores: a stored one when this same set-up produced it, otherwise a fresh one.
+
+    A finding records what produced it: the model, the prompts, the search, the pinned revisions,
+    the reviewers. Scoring a stored answer under a different set-up would credit old work to new code,
+    so anything that does not match is assessed now. `fresh` assesses everything.
+    """
+
+    def __init__(self, assess: Callable[[Requirement], Finding], produced_by: str, stored: Callable[[str], Finding | None], fresh: bool = False):
+        self._assess = assess
+        self._produced_by = produced_by
+        self._stored = stored
+        self._fresh = fresh
+        self.reused: list[str] = []  # questions answered from the store
+        self.assessed: list[str] = []  # questions assessed now
+
+    def __call__(self, requirement: Requirement) -> Finding:
+        stored = None if self._fresh else self._stored(requirement.id)
+        if stored and stored.produced_by == self._produced_by:
+            self.reused.append(requirement.label)
+            return stored
+        self.assessed.append(requirement.label)
+        return self._assess(requirement)
+
+
 class Evaluation:
     """Assesses one set afresh and scores it."""
 
@@ -291,18 +339,14 @@ def report_consistency(split: Split, consistency: Consistency) -> str:
     said = lambda outcome: outcome.value.replace("_", " ")  # noqa: E731
     lines = [
         f"{split} · {questions} questions · {len(scores)} identical runs",
-        "agree per run: " + "  ".join(str(count) for count in agreeing)
-        + f"   (mean {sum(agreeing) / len(agreeing):.1f}, {sum(agreeing) / len(agreeing) / questions:.0%})",
+        "agree per run: " + "  ".join(str(count) for count in agreeing) + f"   (mean {sum(agreeing) / len(agreeing):.1f}, {sum(agreeing) / len(agreeing) / questions:.0%})",
         f"steady: {questions - len(changed)} of {questions} questions got the same result every time ({consistency.steadiness:.0%})",
         "  " + "   ".join(f"always {said(outcome)} {count}" for outcome, count in consistency.steady.items()),
         f"unsteady: {len(changed)}",
     ]
     if split is Split.TUNE:
         lines += [f"  {q}: {' / '.join(said(found) for found in got)}" for q, got in changed.items()]
-    lines.append(
-        f"noise: {consistency.noise} question{'' if consistency.noise == 1 else 's'} between the best and worst run. "
-        f"A change must gain more than that to count."
-    )
+    lines.append(f"noise: {consistency.noise} question{'' if consistency.noise == 1 else 's'} between the best and worst run. A change must gain more than that to count.")
     return "\n".join(lines)
 
 

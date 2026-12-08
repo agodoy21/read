@@ -14,7 +14,9 @@ from readily.core.sources import DraftSection, Extraction, GuideExtractor, Secti
 from readily.core.verify import QuoteVerifier
 from readily.demo import FORM_ID, seed
 from readily.domain import Citation, Document, Requirement
+from readily.infra.store import Store
 from readily.web.app import create_app
+from readily.web.remembered import Remembered
 
 STEPS = " ".join(f"The MCP must complete step {n} within {n} days." for n in range(1, 9))
 BODY = (
@@ -40,8 +42,7 @@ class SentenceReader:
         sections = []
         for index, passage in enumerate(Sectioner().passages(document)):
             found = tuple(
-                Requirement(f"{document.id[:8]}-{index}-{n}", sentence, "DHCS" if sentence.startswith("DHCS") else "plan",
-                            Citation(document.id, passage.page, sentence), label=f"p{passage.page}·{n}")
+                Requirement(f"{document.id[:8]}-{index}-{n}", sentence, "DHCS" if sentence.startswith("DHCS") else "plan", Citation(document.id, passage.page, sentence), label=f"p{passage.page}·{n}")
                 for n, sentence in enumerate(obliging(passage.text), start=1)
             )
             sections.append(SectionResult(passage.section, passage.page, "(Updated" in passage.text, found, None if found else "background only"))
@@ -93,7 +94,8 @@ def test_a_guide_is_added_unread_and_is_not_a_review(client, store, tmp_path):
     assert "Not read yet" in page and "Nothing has been sent to a model yet" in page
     listed = client.get("/guides").text
     assert "not read yet" in listed and "1 loaded" in client.get("/").text
-    assert f'data-reading="{where}/reading"' in listed  # the list asks each Guide whether it is being read
+    assert f'data-guide="{where.rsplit("/", 1)[1]}"' in listed and "fetch('/readings')" in listed  # the list asks once what is being read
+    assert client.get("/readings").json() == {}
     read(client, where)
     assert len(store.reviews()) == reviews  # read into obligations, and still not under "Your reviews"
     assert upload(client, "ecm.pdf", guide_pdf()) == where  # the same bytes open the same Guide
@@ -263,7 +265,7 @@ def test_the_guides_list_offers_a_filter_only_once_it_is_long_enough_to_need_one
         letter = Document(f"apl-{number}", f"apl-{number}.pdf", (f"ALL PLAN LETTER 25-{number:03d}\nSUBJECT: TOPIC {number}\nPURPOSE", "The MCP must act."))
         Shelf(store).add(letter)
     many = client.get("/guides").text
-    assert "Filter by title" in many and "10 of 10 shown" in " ".join(many.split()).replace("<span id=\"shown\">10</span>", "10")
+    assert "Filter by title" in many and "10 of 10 shown" in " ".join(many.split()).replace('<span id="shown">10</span>', "10")
     assert 'data-text="apl 25-003: topic 3' in many
 
 
@@ -286,6 +288,69 @@ def test_obligations_are_one_list_across_guides_with_a_line_for_where_the_plan_s
     assert "<b>1</b> checked against your policies, <b>1</b> decided by you" in page
     assert 'class="not_found" style="flex-grow: 1"' in page and 'class="unchecked" style="flex-grow: 9"' in page
     only = " ".join(client.get("/obligations?state=not_found").text.split())
-    assert '<span id="shown">1</span> of 1 shown' in only and "keep a record of every referral" not in only
+    assert ">1 obligation</p>" in only and "keep a record of every referral" not in only
+    searched = " ".join(client.get("/obligations?q=RECORD+referral").text.split())  # searched on the server, so a long list loses nothing
+    assert ">1 obligation with those words</p>" in searched and "All <b>1</b>" in searched and 'href="?state=not_found&amp;q=RECORD%20referral"' in searched
+    assert "No obligation has those words." in client.get("/obligations?q=zebra").text
+    assert "CALAIM ENHANCED CARE MANAGEMENT POLICY GUIDE 10 obligations · 1 checked" in " ".join(__import__("re").sub(r"<[^>]+>", " ", client.get("/").text).split())  # under way, on the home page
     home = " ".join(client.get("/").text.split())
     assert 'data-href="/obligations"' in home and "10 from every Guide and letter" in home and "1 to write or update" in home
+
+
+def letters(store: Store, many: int, each: int = 3) -> None:
+    """Put this many letters on file, each already read into a few obligations on the plan."""
+    shelf = Shelf(store)
+    for number in range(many):
+        letter = Document(f"apl-{number}", f"apl-{number}.pdf", (f"ALL PLAN LETTER 25-{number:03d}\nSUBJECT: TOPIC {number}\nPURPOSE", "The MCP must act."))
+        shelf.add(letter)
+        found = tuple(
+            Requirement(f"apl-{number}-{n}", f"The MCP must do thing {n} of letter {number}.", "plan", Citation(letter.id, 2, f"The MCP must do thing {n} of letter {number}.")) for n in range(each)
+        )
+        store.save_extraction(letter.id, Extraction((SectionResult("Policy", 2, False, found, None),)))
+
+
+def test_a_hundred_guides_and_a_hundred_questionnaires_stay_a_short_page_and_a_few_queries(client, store, monkeypatch):
+    letters(store, 100)
+    form = store.document(FORM_ID)
+    for number in range(100):
+        copy = Document(f"form-{number}", f"review-{number}.pdf", form.pages)
+        store.save_document(copy)
+        store.save_extraction(copy.id, Extraction((SectionResult("Questions", 1, False, (Requirement(f"form-{number}-q1", "Does the P&P say so?", "plan", Citation(copy.id, 1, "")),), None),)))
+
+    home = " ".join(client.get("/").text.split())
+    assert home.count('href="/guides/apl-') == 4 and "The newest 4 of 100" in home and "All Guides and letters" in home
+    assert home.count('href="/reviews/form-') == 4 and "The newest 4 of 101" in home and "All questionnaires" in home
+    assert '<a class="station" href="/reviews">' in home and "101 questionnaires" in home  # the flow counts every one of them
+
+    listed = client.get("/reviews").text
+    assert listed.count('class="table-row form-row"') == 101 and "Filter by file name" in listed and 'data-sorts="a.form-row"' in listed
+    assert '<a href="/reviews">questionnaires</a>' in client.get(f"/reviews/{FORM_ID}").text  # and a questionnaire leads back to the list
+
+    guides = " ".join(client.get("/guides").text.split())
+    assert guides.count('class="table-row guide-row"') == 100 and "100 of 100 shown" in guides.replace('<span id="shown">100</span>', "100")
+
+    page = " ".join(client.get("/obligations").text.split())
+    assert "<b>300</b> obligations on the plan, from 100 guides and letters" in page and page.count('class="table-row oblig-row"') == 300
+
+    # Nothing has been written since, so the counts are not worked out again: no page reads a Guide or counts a finding.
+    for name in ("extraction", "found", "decided", "findings"):
+        monkeypatch.setattr(store, name, lambda *args, name=name: pytest.fail(f"{name} was asked again"))
+    assert "The newest 4 of 100" in client.get("/").text and client.get("/guides").status_code == 200 and client.get("/reviews").status_code == 200
+
+
+def test_a_long_list_of_obligations_shows_the_first_of_them_and_says_how_to_reach_the_rest(client, store, monkeypatch):
+    letters(store, 2, each=4)
+    monkeypatch.setattr("readily.web.guides.MOST", 5)
+    page = " ".join(client.get("/obligations").text.split())
+    assert page.count('class="table-row oblig-row"') == 5 and 'The first 5 of 8 are listed.<span class="hint"> Search, or pick where they stand' in page
+    assert "All <b>8</b>" in page and "Not checked <b>8</b>" in page  # the counts are of everything, not of what is listed
+    narrowed = " ".join(client.get("/obligations?q=LETTER+0.").text.split())
+    assert narrowed.count('class="table-row oblig-row"') == 4 and ">4 obligations with those words</p>" in narrowed
+
+
+def test_a_view_is_kept_until_something_is_written(store):
+    remembered, asked = Remembered(store), []
+    count = lambda: asked.append(1) or len(store.guides())  # noqa: E731
+    assert remembered("guides", count) == remembered("guides", count) == 0 and len(asked) == 1
+    Shelf(store).add(Document("apl-1", "apl-1.pdf", ("ALL PLAN LETTER 25-001\nSUBJECT: TOPIC\nPURPOSE", "The MCP must act.")))
+    assert remembered("guides", count) == 1 and len(asked) == 2

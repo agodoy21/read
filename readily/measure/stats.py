@@ -44,9 +44,7 @@ class Summary:
         return self.questions - self.failed
 
 
-def summarise(
-    findings: Mapping[str, Finding | None], verifier: QuoteVerifier, policy_number: Callable[[str], str]
-) -> Summary:
+def summarise(findings: Mapping[str, Finding | None], verifier: QuoteVerifier, policy_number: Callable[[str], str]) -> Summary:
     """`findings` maps each question to its finding, or to None where the tool failed."""
     done = [finding for finding in findings.values() if finding]
     claims = [claim for finding in done for claim in finding.claims]
@@ -77,10 +75,8 @@ def render(summary: Summary, title: str, changed: list[str] | None = None, since
         lines.append(f"  {name:<15}{count:>4}  {share(count, summary.assessed):>4}")
     lines += [
         "",
-        f"claims {summary.claims}   proven {summary.proven} ({share(summary.proven, summary.claims)})"
-        f"   median per question {summary.claims_per_question:g}",
-        f"quotes {summary.quotes}   found again on their page {summary.quotes_found_again}"
-        f" ({share(summary.quotes_found_again, summary.quotes)})",
+        f"claims {summary.claims}   proven {summary.proven} ({share(summary.proven, summary.claims)})   median per question {summary.claims_per_question:g}",
+        f"quotes {summary.quotes}   found again on their page {summary.quotes_found_again} ({share(summary.quotes_found_again, summary.quotes)})",
         "evidence comes from: " + ("   ".join(f"{number} {count}" for number, count in summary.sources[:6]) or "nothing yet"),
         f"term questions raised {summary.term_questions}",
     ]

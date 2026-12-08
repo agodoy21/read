@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% from "tips.html" import tips %}
+{% block title %}Questionnaires · Readily{% endblock %}
+{% block icon %}{{ icon('review') }}{% endblock %}
+{% block heading %}Questionnaires{% endblock %}
+{% block sub %}What DHCS asks. Each question is checked against your policies, and you decide every row.{% endblock %}
+{% block actions %}
+  <form method="post" action="/reviews" enctype="multipart/form-data">
+    <label class="button">{{ icon('upload') }} Add a questionnaire
+      <input type="file" name="file" accept="application/pdf" data-send hidden>
+    </label>
+  </form>
+{% endblock %}
+{% block crumbs %}<a href="/">readiness</a> / <b>questionnaires</b>{% endblock %}
+{% block main %}
+<div class="pinned" data-pinned>
+<section class="card pinned-card">
+  {% if rows|length > 8 %}{# a handful needs no filter #}
+  <header class="card-head">
+    <div>
+      <h2>On file</h2>
+      <p class="meta"><span id="shown">{{ rows|length }}</span> of {{ rows|length }} shown</p>
+    </div>
+    <input type="search" name="filter" data-filters="a.form-row" placeholder="Filter by file name" autocomplete="off">
+  </header>
+  {% endif %}
+  <div class="table-head form-row" data-sorts="a.form-row">
+    <button type="button" class="sort">Questionnaire</button>
+    <button type="button" class="sort" data-sort="number">Questions</button>
+    <button type="button" class="sort" data-sort="number">Checked</button>
+    <button type="button" class="sort" data-sort="number"><span data-tip="{{ tips.decided }}">Decided</span></button>
+    <button type="button" class="sort" data-sort="number"><span data-tip="Questions you have not decided yet. Press to bring the most work to the top." class="end">Left to decide</span></button>
+  </div>
+</section>
+</div>
+<section class="card pinned-rest">
+  <div class="table" data-list>
+    {% for document, total, checked, decided in rows %}
+    <a class="table-row form-row" href="/reviews/{{ document.id }}" data-text="{{ document.name|lower }}">
+      <span class="name">{{ icon('review') }} <b class="clip" title="{{ document.name }}">{{ document.name }}</b></span>
+      <span>{{ total }}</span>
+      <span class="meta">{{ checked }}</span>
+      <span class="meta">{{ decided }}</span>
+      <span>{% if total - decided %}<span class="state partial">{{ total - decided }}</span>{% else %}<span class="state met">Done</span>{% endif %}</span>
+    </a>
+    {% else %}
+    <p class="empty">No questionnaire yet. Add a Submission Review Form with the button above.</p>
+    {% endfor %}
+    <p class="empty" id="none" hidden>No questionnaire matches that filter.</p>
+  </div>
+</section>
+{% endblock %}

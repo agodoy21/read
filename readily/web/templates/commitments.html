@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% from "tips.html" import tips %}
+{% block title %}Commitments · Readily{% endblock %}
+{% block body_class %}wide{% endblock %}
+{% block icon %}{{ icon('page') }}{% endblock %}
+{% block heading %}Commitments{% endblock %}
+{% block sub %}What your policies say, one sentence at a time. {{ '{:,}'.format(total) }} sentences in {{ policies }} policies, each exactly as written.{% endblock %}
+{% block crumbs %}<a href="/">readiness</a> / <a href="/policies">policies</a> / <b>commitments</b>{% endblock %}
+{% block main %}
+<form method="get" class="search wide-search" data-swap data-region="search">
+  <input type="hidden" name="kind" value="{{ kind }}">
+  <input type="hidden" name="programs" value="{{ programs }}">
+  <input type="search" name="q" value="{{ q }}" placeholder="Find what your policies say, such as: retrospective request 14 days" autocomplete="off" autofocus>
+  <button class="primary">Search</button>
+</form>
+
+<div data-region="list" data-list>
+{% if not q %}
+<section class="card">
+  <p class="empty">Type a few words and get sentences back, each with its policy and its page.<br>
+    Try: <a href="?q=hospice+election" data-swap>hospice election</a> ·
+    <a href="?q=notify+member+in+writing" data-swap>notify member in writing</a> ·
+    <a href="?q=prior+authorization+business+days" data-swap>prior authorization business days</a></p>
+</section>
+{% else %}
+<nav class="chips">
+  {% for key, name, count in chips %}
+  <a class="chip {{ 'on' if key == kind }}" href="?q={{ q|urlencode }}&kind={{ key }}&programs={{ programs }}" data-swap{% if tips['binds_' ~ key] %} data-tip="{{ tips['binds_' ~ key] }}"{% endif %}>{{ name }} <b>{{ count }}</b></a>
+  {% endfor %}
+  <a class="chip pile {{ 'on' if programs == 'all' }}" href="?q={{ q|urlencode }}&kind={{ kind }}&programs={{ 'medi-cal' if programs == 'all' else 'all' }}" data-swap data-tip="{{ tips.medi_cal }}">{{ 'Every program' if programs == 'all' else 'Medi-Cal only' }}</a>
+</nav>
+<section class="card">
+  <header class="card-head">
+    <div>
+      <h2>{{ found }}{{ '+' if ceiling }} {{ 'sentence' if found == 1 else 'sentences' }}</h2>
+      <p class="meta">Most relevant first{% if found > most %}. The first {{ most }} are shown: add a word to narrow it{% endif %}.</p>
+    </div>
+  </header>
+  <div class="table">
+    {% for line, policy in shown %}
+    {% set c = line.commitment %}
+    <a class="table-row commit-row" href="/policies/{{ c.document_id }}#c{{ c.id }}">
+      <span><b>{{ policy.number }}</b><br><span class="meta">p {{ c.page }} · {{ c.section|capitalize }}</span></span>
+      <span class="requirement">{{ c.text }}</span>
+      <span class="tags">
+        <span class="state {{ 'met' if c.binds.value == 'must' }}">{{ {'must': 'Must', 'may': 'May', 'states': 'States'}[c.binds.value] }}</span>
+        {% if c.measured %}<span class="state">Number or deadline</span>{% endif %}
+        {% if line.relied %}<span class="state partial">Relied on</span>{% endif %}
+      </span>
+    </a>
+    {% else %}
+    <p class="empty">No sentence in your policies says that. Try other words{{ ', or look in every program' if programs != 'all' }}.</p>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+</div>
+{% endblock %}

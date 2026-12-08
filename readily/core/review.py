@@ -2,13 +2,41 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 
 from readily.core.assess import Assessor
 from readily.core.library import Library
 from readily.core.sources import Extraction, RequirementSource
 from readily.domain import Document, Finding, Requirement, Verdict
 from readily.infra.store import Store
+
+
+@dataclass(frozen=True)
+class Assessed:
+    """One requirement after its turn: its finding, or why there is none."""
+
+    requirement: Requirement
+    finding: Finding | None
+    error: str = ""  # set exactly when the finding is missing; never to be read as "not found"
+
+
+def assess_all(assess: Callable[[Requirement], Finding], requirements: Sequence[Requirement], workers: int = 1) -> Iterator[Assessed]:
+    """Assess many requirements, several at once, and hand each back in order as it is ready.
+
+    One that fails is reported and does not stop the rest. The caller's own thread receives the
+    results, so that is where progress is counted and printed.
+    """
+
+    def one(requirement: Requirement) -> Assessed:
+        try:
+            return Assessed(requirement, assess(requirement))
+        except Exception as error:  # a failed requirement is a result too, and never an answer
+            return Assessed(requirement, None, str(error) or type(error).__name__)
+
+    with ThreadPoolExecutor(workers) as pool:
+        yield from pool.map(one, requirements)
 
 
 class ComplianceReview:

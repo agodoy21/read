@@ -39,6 +39,7 @@ svg { width: 1.15em; height: 1.15em; flex: none; }
 
 /* Frame and page header */
 .frame { max-width: var(--content); margin: 0 auto; padding: 22px 24px 72px; }
+.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .brand { display: inline-block; margin-bottom: 30px; }
 .brand img { display: block; }
 .hero { display: flex; align-items: center; gap: 16px; }
@@ -119,7 +120,7 @@ a.table-row:hover { color: var(--ink); background: color-mix(in srgb, var(--mint
 
 .split { display: grid; grid-template-columns: 300px 1fr; gap: 16px; align-items: start; }
 .rows, .detail { background: var(--cloud); border: 1px solid var(--line); }
-.rows { position: sticky; top: 16px; max-height: calc(100vh - 32px); margin: 0; padding: 0; overflow: auto; list-style: none; }
+.rows { position: sticky; top: calc(var(--pinned, 0px) + 16px); max-height: calc(100vh - var(--pinned, 0px) - 32px); margin: 0; padding: 0; overflow: auto; list-style: none; }
 .rows li + li { border-top: 1px solid var(--line); }
 .rows a { display: flex; align-items: center; gap: 10px; padding: 11px 14px; color: var(--ink); text-decoration: none; transition: background var(--ease); }
 .rows a:hover { background: var(--wash); }
@@ -181,8 +182,8 @@ html { scroll-behavior: smooth; }
 .grow { flex: 1; }
 .card-head h2 a { text-decoration: none; }
 input[type="search"] { width: min(320px, 100%); }
-.policy-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) 110px minmax(110px, 220px) 48px; }
-.policy-row > :last-child { text-align: right; }
+.policy-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) 110px minmax(110px, 220px) 56px 116px 84px; }
+.policy-row > :nth-last-child(-n+3) { text-align: right; justify-self: end; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .outline-head, .sheet-head { padding: 10px 14px; font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--wash); }
 .sheet-head { padding-inline: 30px; border-bottom: 1px solid var(--line); }
@@ -203,6 +204,8 @@ input[type="search"] { width: min(320px, 100%); }
 
 /* Guides */
 .guide-row { display: grid; grid-template-columns: minmax(0, 1fr) 130px 60px 100px 80px 150px; }
+.form-row { display: grid; grid-template-columns: minmax(0, 1fr) 100px 90px 90px 130px; }
+.form-row .name { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .guide-row [data-status] { display: block; margin-top: 4px; }
 .guide-row [data-status]:empty { display: none; }
 /* A Guide being read: a line along the row's foot grows as passages finish. */
@@ -211,6 +214,7 @@ input[type="search"] { width: min(320px, 100%); }
 .ledger { margin-bottom: 14px; padding: 14px 18px; font-size: 0.92rem; background: var(--cloud); border: 1px solid var(--line); border-left: 3px solid var(--meadow); }
 .search { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .search input[type="search"] { flex: 1; width: auto; }
+.card-head > .search { flex: 0 1 440px; margin: 0; }  /* a search that belongs to one list sits in that list's head */
 .chip.pile { border-style: dashed; }
 .rows .grow, .sheet-head .grow { flex: 1; }
 .rows.long .label { width: 64px; }
@@ -266,10 +270,18 @@ input[type="search"] { width: min(320px, 100%); }
 .pinned.stuck { position: sticky; top: 0; z-index: 3; background: var(--cloud);
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(180px, 320px); align-items: center; gap: 10px 16px; padding-top: 12px; margin-bottom: var(--given-up, 0px); animation: settle 0.3s cubic-bezier(0.5, 0, 0.5, 1); }
 .stuck .pinned-card, .stuck .card-head { display: contents; }
-.stuck .chips { margin: 0; }
+.stuck .chips { margin: 0; gap: 6px; }
+.stuck .chip { padding: 4px 9px; font-size: 0.8rem; }  /* drawn smaller, so the filters stay on one line */
 .stuck h2 { display: none; }
 .stuck input[type="search"] { grid-column: 3; width: 100%; }
+.stuck .card-head > .search { grid-column: 3; }
+.stuck .hint { display: none; }  /* a pinned bar has room for the count, not for advice */
 .stuck .table-head { grid-column: 1 / -1; border: 1px solid var(--line); border-bottom-color: var(--obsidian); }
+/* A pinned bar with no column heads under it: the filters to the left, the search to the right, one line to mark its edge. */
+.stuck > .chips { order: -1; }
+.stuck > .search { grid-column: 2 / -1; margin: 0; }
+.pinned.stuck:not(:has(.table-head)) { padding-bottom: 10px; border-bottom: 1px solid var(--obsidian); }
+.pinned.stuck + .split { min-height: calc(100vh - 120px); padding-top: 14px; }
 .stuck [data-tip]:hover::after, .stuck [data-tip]:focus-visible::after { top: calc(100% + 8px); bottom: auto; }  /* nothing is above a pinned bar */
 @keyframes settle { from { opacity: 0; transform: translateY(-8px); } }
 @media (prefers-reduced-motion: reduce) { .pinned.stuck { animation: none; } }
@@ -283,7 +295,6 @@ input[type="search"] { width: min(320px, 100%); }
 .sort[data-order]::after { opacity: 1; }
 .sort[data-order="asc"]::after { content: "↑"; }
 .sort[data-order="desc"]::after { content: "↓"; }
-.policy-row > .sort:last-child { justify-self: end; }
 
 /* Obligations. Where the plan stands, in one line: each colour is a share of everything it must do. */
 .standing { margin-bottom: 20px; }
@@ -335,3 +346,67 @@ input[type="search"] { width: min(320px, 100%); }
   .link { grid-auto-flow: column; justify-content: start; align-items: center; gap: 12px; width: auto; padding: 10px 16px; }
   .arrow { order: -1; width: 22px; transform: rotate(90deg); }
 }
+
+/* Commitments: a policy one sentence at a time, and the search across every policy. */
+.button.on { color: var(--cloud); background: var(--obsidian); border-color: var(--obsidian); }
+.commitment { scroll-margin-top: 24px; transition: background var(--ease); }
+.commitment:target { background: color-mix(in srgb, var(--pollen) 45%, var(--cloud)); }
+.commit-row { display: grid; grid-template-columns: 120px minmax(0, 1fr) 190px; align-items: start; }
+.commit-row .requirement { font-size: 1.02rem; line-height: 1.4; }
+.commit-row .tags { justify-content: flex-end; }
+.wide-search { margin-bottom: 14px; }
+.wide-search input[type="search"] { height: 52px; font-size: 1.05rem; }
+.wide-search button { height: 52px; }
+
+/* A dialog: one question, in the middle of the page. Square and flat, closed by Esc, Cancel or a click outside. */
+dialog { width: min(520px, calc(100vw - 32px)); padding: 0; color: var(--ink); background: var(--cloud); border: 1px solid var(--obsidian); }
+dialog::backdrop { background: color-mix(in srgb, var(--obsidian) 34%, transparent); }
+dialog[open] { animation: rise 0.25s cubic-bezier(0.5, 0, 0.5, 1); }
+dialog[open]::backdrop { animation: fade 0.25s ease-out; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { dialog[open], dialog[open]::backdrop { animation: none; } }
+.ask, .thanks { display: grid; gap: 14px; padding: 26px 28px 24px; }
+.ask[hidden], .thanks[hidden] { display: none; }
+.ask header, .ask footer { display: flex; align-items: center; gap: 10px; }
+.ask header { justify-content: space-between; }
+.ask h2, .thanks h2 { font-size: 1.7rem; line-height: 1.1; }
+.ask footer .meta { margin-right: auto; }
+.close { width: 40px; padding: 0; justify-content: center; border-color: transparent; }
+textarea { width: 100%; min-height: 148px; padding: 12px 14px; font: inherit; line-height: 1.5; color: var(--ink); background: var(--cloud);
+  border: 1px solid var(--line); border-radius: 0; resize: vertical; transition: border-color var(--ease); }
+textarea:focus { border-color: var(--obsidian); outline: none; }
+button:disabled { opacity: 0.4; pointer-events: none; }
+.thanks { justify-items: center; padding-block: 48px; text-align: center; animation: rise 0.3s cubic-bezier(0.5, 0, 0.5, 1); }
+.tick { display: grid; place-items: center; width: 48px; height: 48px; background: var(--mint); }
+.tick svg { width: 22px; height: 22px; }
+
+/* A cited page, opened over the page she is on. It takes nearly the whole window, and the page behind
+   shows through at its edges, dimmed and softened, so it reads as a layer and not a new place. */
+html:has(dialog[open]) { overflow: hidden; }
+.viewer { width: min(1080px, 94vw); height: 92vh; max-width: none; max-height: none; }
+.viewer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.viewer::backdrop { background: color-mix(in srgb, var(--obsidian) 52%, transparent); backdrop-filter: blur(3px); }
+.viewer header { display: flex; align-items: center; gap: 10px; padding: 16px 20px 16px 24px; border-bottom: 1px solid var(--line); }
+.viewer header .grow { flex: 1; }
+.viewer h2 { font-size: 1.35rem; line-height: 1.2; }
+.viewer-body { padding: 20px; overflow: auto; background: var(--wash); }
+.viewer-body .card { max-width: 860px; margin: 0 auto; }
+
+/* Home: two things to do, side by side, then what is on file. The label over each part says which is which. */
+.part { margin: 30px 0 12px; font: 500 0.72rem var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.tasks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.task { margin-bottom: 0; }
+.task .card-head { padding-bottom: 14px; }
+.eyebrow { margin-bottom: 6px; font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.task h2 { font-size: 1.5rem; }
+.drop.small { margin: 0 24px 20px; padding: 22px 16px 20px; }
+.drop.small strong { font-size: 1.15rem; }
+.drop.small .drop-icon { width: 40px; height: 40px; margin-bottom: 4px; }
+.task .table-row { padding-block: 12px; }
+.task .name { min-width: 0; }
+.clip { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.task .table-row .meta { flex: none; }
+.task .more { font-size: 0.85rem; color: var(--muted); }  /* the list goes on: how many there are, and the way to all of them */
+.task .more > :last-child { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 860px) { .tasks { grid-template-columns: 1fr; } }

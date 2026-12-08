@@ -1,11 +1,14 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
+{% from "tips.html" import tips %}
 {% block title %}{{ document.policy.number }} {{ document.policy.title }} · Readily{% endblock %}
 {% block body_class %}wide{% endblock %}
 {% block icon %}{{ icon('page') }}{% endblock %}
 {% block heading %}{{ document.policy.number }} · {{ document.policy.title }}{% endblock %}
-{% block sub %}Revised {{ document.policy.revised.strftime('%d %b %Y') }} · {{ document.pages|length }} {{ 'page' if document.pages|length == 1 else 'pages' }} · applies to {{ document.policy.programs|sort|join(', ') or 'no stated program' }}{% endblock %}
+{% block sub %}Revised {{ document.policy.revised.strftime('%d %b %Y') }} · {{ document.pages|length }} {{ 'page' if document.pages|length == 1 else 'pages' }} · applies to {{ document.policy.programs|sort|join(', ') or 'no program stated' }}{% endblock %}
 {% block actions %}
+  <a class="button {{ 'on' if view == 'commitments' }}" href="?view=commitments">Commitments</a>
+  <a class="button {{ 'on' if view == 'pages' }}" href="?view=pages">Pages</a>
   {% if has_file %}<a class="button" href="/documents/{{ document.id }}/file" target="_blank">Open the PDF</a>{% endif %}
 {% endblock %}
 {% block crumbs %}<a href="/">readiness</a> / <a href="/policies">policies</a> / <b>{{ document.policy.number }}</b>{% endblock %}
@@ -13,10 +16,17 @@
 {% if not current %}
 <p class="note warn">This is an older revision. It is kept so past citations still open, and it is not searched.</p>
 {% endif %}
+{% if since %}
+<p class="note {{ 'warn' if since.rows }}">This revision removed {{ since.removed }} {{ 'commitment' if since.removed == 1 else 'commitments' }} and added {{ since.added }} since the one of {{ since.previous.policy.revised.strftime('%d %b %Y') }}.
+  {% if since.rows %}{{ since.rows|length }} {{ 'answer' if since.rows|length == 1 else 'answers' }} rested on a sentence that went:
+    {% for address, name in since.rows %}<a href="{{ address }}">{{ name }}</a>{{ ', ' if not loop.last }}{% endfor %}. {{ 'It needs' if since.rows|length == 1 else 'They need' }} another look.{% endif %}</p>
+{% endif %}
+
+{% if view == 'pages' %}
 <div class="split">
   <ol class="rows">
     <li class="outline-head">Searched for evidence</li>
-    {% for section, page in outline %}
+    {% for section, page in searched %}
     <li><a href="#page-{{ page }}"><span class="label">p{{ page }}</span>{{ section|capitalize }}</a></li>
     {% else %}
     <li class="quiet pad">Nothing in this revision is searched.</li>
@@ -32,4 +42,63 @@
     {% endfor %}
   </div>
 </div>
+
+{% else %}
+<p class="ledger">
+  <b>{{ chips[0][2] }} {{ 'commitment' if chips[0][2] == 1 else 'commitments' }}</b>, one sentence each, exactly as written:
+  {{ chips[1][2] }} must, {{ chips[2][2] }} may, {{ chips[3][2] }} state how things are.
+  {{ chips[4][2] }} carry a number or a deadline. {{ chips[5][2] }} {{ 'is' if chips[5][2] == 1 else 'are' }} relied on as evidence.
+</p>
+
+<div class="pinned" data-pinned>
+<form method="get" class="search" data-swap data-region="search">
+  <input type="hidden" name="kind" value="{{ kind }}">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search this policy, such as: notify 7 calendar days" autocomplete="off">
+  <button>Search</button>
+  {% if q %}<a href="?kind={{ kind }}" data-swap>Clear</a>{% endif %}
+</form>
+<nav class="chips" data-region="chips">
+  {% for key, name, count in chips %}
+  <a class="chip {{ 'on' if key == kind }}" href="?kind={{ key }}{% if q %}&q={{ q|urlencode }}{% endif %}" data-swap{% if tips['binds_' ~ key] %} data-tip="{{ tips['binds_' ~ key] }}"{% endif %}>{{ name }} <b>{{ count }}</b></a>
+  {% endfor %}
+</nav>
+</div>
+
+<div class="split" data-region="list" data-list>
+  <ol class="rows">
+    <li class="outline-head">{{ shown|length }} {{ 'commitment' if shown|length == 1 else 'commitments' }} shown</li>
+    {% if outline %}
+    <li class="{{ 'here' if not section }}"><a href="?kind={{ kind }}{% if q %}&q={{ q|urlencode }}{% endif %}" data-swap>All sections</a></li>
+    {% endif %}
+    {% for heading, count in outline %}
+    <li class="{{ 'here' if heading == section }}">
+      <a href="?kind={{ kind }}{% if q %}&q={{ q|urlencode }}{% endif %}&section={{ heading|urlencode }}" data-swap><span class="grow">{{ heading|capitalize }}</span><b>{{ count }}</b></a>
+    </li>
+    {% endfor %}
+    <li class="meta pad">Only the Purpose, Policy and Procedure sections are read. Glossaries and histories mention topics without committing to anything.</li>
+  </ol>
+  <div>
+    <section class="card passage">
+      {% for line in shown %}
+      {% set c = line.commitment %}
+      <article class="obligation commitment" id="c{{ c.id }}">
+        <p class="tagline">
+          <b>p {{ c.page }}</b>
+          <span class="state {{ 'met' if c.binds.value == 'must' }}">{{ {'must': 'Must', 'may': 'May', 'states': 'States'}[c.binds.value] }}</span>
+          {% if c.measured %}<span class="state">Number or deadline</span>{% endif %}
+          <span class="meta">{{ c.section|capitalize }}</span>
+        </p>
+        <p class="requirement">{{ c.text }}</p>
+        <p class="meta">
+          <a href="/documents/{{ c.document_id }}/pages/{{ c.page }}?quote={{ c.text|urlencode }}" target="page">Open page {{ c.page }}</a>
+          {% for address, name in line.relied %}{{ ' · Relied on by: ' if loop.first else ', ' }}<a href="{{ address }}">{{ name }}</a>{% endfor %}
+        </p>
+      </article>
+      {% else %}
+      <p class="empty">Nothing here. Try another filter{{ ' or other words' if q }}.</p>
+      {% endfor %}
+    </section>
+  </div>
+</div>
+{% endif %}
 {% endblock %}

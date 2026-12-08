@@ -143,11 +143,13 @@ def test_the_report_names_questions_for_tune_and_only_counts_for_sealed():
 
 def test_identical_runs_show_which_answers_are_steady_and_how_big_the_noise_is():
     A, S, G = Outcome.AGREE, Outcome.TOO_STRICT, Outcome.TOO_GENEROUS
-    runs = Consistency((
-        Score({"Q1": A, "Q2": A, "Q3": S, "Q10": S, "Q11": G}),
-        Score({"Q1": A, "Q2": S, "Q3": S, "Q10": A, "Q11": G}),
-        Score({"Q1": A, "Q2": A, "Q3": S, "Q10": A, "Q11": G}),
-    ))
+    runs = Consistency(
+        (
+            Score({"Q1": A, "Q2": A, "Q3": S, "Q10": S, "Q11": G}),
+            Score({"Q1": A, "Q2": S, "Q3": S, "Q10": A, "Q11": G}),
+            Score({"Q1": A, "Q2": A, "Q3": S, "Q10": A, "Q11": G}),
+        )
+    )
     assert runs.unsteady == {"Q2": (A, S, A), "Q10": (S, A, A)}
     assert runs.steady == {A: 1, G: 1, S: 1}
     assert runs.steadiness == 0.6

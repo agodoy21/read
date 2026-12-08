@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Collection, Iterable
 from typing import Protocol
 
+from readily.core.verify import squash
 from readily.domain import Document, Passage
 from readily.infra.store import Store
 
@@ -33,20 +34,47 @@ class KeywordRetriever:
         self._max_terms = max_terms
 
     def search(self, query: str, limit: int) -> list[Passage]:
-        match = self._match_expression(query)
+        match = self.match_expression(query)
         if not match:
             return []
         candidates = self._store.search_passages(match, limit * 5)
-        return [p for p in candidates if self._applies(p.document_id)][:limit]
+        return [p for p in candidates if self.applies(p.document_id)][:limit]
 
-    def _match_expression(self, query: str) -> str:
+    def match_expression(self, query: str) -> str:
         words = dict.fromkeys(w for w in re.findall(r"[a-z0-9]+", query.lower()) if len(w) > 2 and w not in _STOPWORDS)
         return " OR ".join(f'"{word}"' for word in list(words)[: self._max_terms])
 
-    def _applies(self, document_id: str) -> bool:
+    def applies(self, document_id: str) -> bool:
         document = self._store.document(document_id)
         programs = document.policy.programs if document and document.policy else frozenset()
         return not programs or bool(programs & self._programs)
+
+
+class SentenceRetriever:
+    """Finds passages by their best-matching sentence, then adds the usual passage search.
+
+    A passage of several thousand characters ranks low when one sentence in it is exactly right and
+    the rest is about something else. Searching the commitments finds that sentence, with endings
+    folded ("notifications" finds "notification", "notified" finds "notify"), and the passage it sits in is returned. Half of what is returned may come this way; the
+    rest is the passage search as before, so nothing it finds is lost.
+    """
+
+    name = "search by sentence"  # recorded on each finding it helped produce
+
+    def __init__(self, inner: KeywordRetriever, store: Store):
+        self._inner = inner
+        self._store = store
+
+    def search(self, query: str, limit: int) -> list[Passage]:
+        match = self._inner.match_expression(query)
+        sentences = [c for c in self._store.search_commitments(match, limit * 5) if self._inner.applies(c.document_id)] if match else []
+        by_sentence: list[Passage] = []
+        for commitment in sentences:
+            home = next((p for p in self._store.passages_of(commitment.document_id) if p.page == commitment.page and squash(commitment.text) in squash(p.text)), None)
+            if home and home not in by_sentence:
+                by_sentence.append(home)
+        found = by_sentence[: (limit + 1) // 2]
+        return (found + [p for p in self._inner.search(query, limit) if p not in found])[:limit]
 
 
 class PinnedPolicies:

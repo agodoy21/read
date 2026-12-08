@@ -7,33 +7,40 @@
 {% block sub %}Everything the plan must do, from every Guide and letter on file, in one list.{% endblock %}
 {% block crumbs %}<a href="/">readiness</a> / <b>obligations</b>{% endblock %}
 {% block main %}
+{% macro n(number) %}{{ '{:,}'.format(number) }}{% endmacro %}
 {% if not total %}
 <section class="card">
   <p class="empty">Nothing here yet. Add a Guide or a letter and read it: what it asks of the plan is listed here.<br><a href="/guides">Go to Guides and letters</a></p>
 </section>
 {% else %}
 <section class="standing">
-  <p class="standing-words"><b>{{ total }}</b> {{ 'obligation' if total == 1 else 'obligations' }} on the plan, from {{ guides }} {{ 'guide' if guides == 1 else 'guides and letters' }}.
-    <b>{{ checked }}</b> checked against your policies{% if decided %}, <b>{{ decided }}</b> decided by you{% endif %}.</p>
-  <div class="line" role="img" aria-label="Where the plan stands: {% for key, name, count in stands if count %}{{ count }} {{ name|lower }}{{ ', ' if not loop.last }}{% endfor %}">
-    {% for key, name, count in stands if count %}<span class="{{ key }}" style="flex-grow: {{ count }}" data-tip="{{ count }} {{ name|lower }}"></span>{% endfor %}
+  <p class="standing-words"><b>{{ n(total) }}</b> {{ 'obligation' if total == 1 else 'obligations' }} on the plan, from {{ guides }} {{ 'guide' if guides == 1 else 'guides and letters' }}.
+    <b>{{ n(checked) }}</b> checked against your policies{% if decided %}, <b>{{ n(decided) }}</b> decided by you{% endif %}.</p>
+  <div class="line" role="img" aria-label="Where the plan stands: {% for key, name, count in line if count %}{{ count }} {{ name|lower }}{{ ', ' if not loop.last }}{% endfor %}">
+    {% for key, name, count in line if count %}<span class="{{ key }}" style="flex-grow: {{ count }}" data-tip="{{ count }} {{ name|lower }}"></span>{% endfor %}
   </div>
 </section>
 
 <div class="pinned" data-pinned>
 <nav class="chips" data-region="chips">
-  <a class="chip {{ 'on' if state == 'all' }}" href="?state=all" data-swap>All <b>{{ total }}</b></a>
-  {% for key, name, count in stands %}
-  <a class="chip {{ 'on' if key == state }}" href="?state={{ key }}" data-swap data-tip="{{ tips[key] }}"><i class="dot {{ key }}"></i>{{ name }} <b>{{ count }}</b></a>
+  {% set words = '&q=' ~ q|urlencode if q else '' %}
+  <a class="chip {{ 'on' if state == 'all' }}" href="?state=all{{ words }}" data-swap>All <b>{{ n(matched) }}</b></a>
+  {% for key, name, count in chips %}
+  <a class="chip {{ 'on' if key == state }}" href="?state={{ key }}{{ words }}" data-swap data-tip="{{ tips[key] }}"><i class="dot {{ key }}"></i>{{ name }} <b>{{ n(count) }}</b></a>
   {% endfor %}
 </nav>
 <section class="card pinned-card">
   <header class="card-head">
     <div>
       <h2>On the plan</h2>
-      <p class="meta" data-region="count"><span id="shown">{{ shown|length }}</span> of {{ shown|length }} shown</p>
+      <p class="meta" data-region="count">{% if found > most %}The first {{ most }} of {{ n(found) }} are listed.<span class="hint"> Search, or pick where they stand, to bring up the others.</span>{% else %}{{ found }} {{ 'obligation' if found == 1 else 'obligations' }}{{ ' with those words' if q }}{% endif %}</p>
     </div>
-    <input type="search" name="filter" data-filters="a.oblig-row" placeholder="Search obligations, such as: authorization 5 days" autocomplete="off">
+    <form method="get" class="search" data-swap data-region="search">
+      <input type="hidden" name="state" value="{{ state }}">
+      <input type="search" name="q" value="{{ q }}" placeholder="Search obligations, such as: authorization 5 days" autocomplete="off">
+      <button>Search</button>
+      {% if q %}<a href="?state={{ state }}" data-swap>Clear</a>{% endif %}
+    </form>
   </header>
   <div class="table-head oblig-row" data-sorts="a.oblig-row">
     <button type="button" class="sort">Obligation</button>
@@ -47,7 +54,7 @@
   <div class="table" data-region="rows" data-list>
     {% for o, row, pressing in shown %}
     {% set r = o.requirement %}
-    <a class="table-row oblig-row" data-text="{{ (r.text ~ ' ' ~ r.source.quote ~ ' ' ~ o.guide.short_name)|lower }}"
+    <a class="table-row oblig-row"
        href="{% if row.finding %}/reviews/{{ o.guide.document_id }}?filter=all&row={{ r.id }}{% else %}/guides/{{ o.guide.document_id }}?filter=everyone#p{{ r.source.page }}{% endif %}">
       <span>{{ r.text }}{% if o.updated %} <span class="state partial">Updated</span>{% endif %}</span>
       <span class="meta source" title="{{ o.guide.title }}, {{ o.guide.edition }}">{{ o.guide.short_name|truncate(30, true, '…') }}{% if o.also %}
@@ -56,9 +63,8 @@
       <span data-value="{{ pressing }}"><span class="state {{ row.key if row.verdict or row.error else '' }}">{{ row.status if row.verdict or row.error or row.waiting else 'Not checked' }}</span></span>
     </a>
     {% else %}
-    <p class="empty">Nothing stands here.</p>
+    <p class="empty">{{ 'No obligation has those words.' if q else 'Nothing stands here.' }}</p>
     {% endfor %}
-    <p class="empty" id="none" hidden>No obligation matches that search.</p>
   </div>
 </section>
 {% endif %}

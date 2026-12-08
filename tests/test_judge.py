@@ -58,4 +58,4 @@ def test_the_answer_is_described_with_its_quotes_and_conflicts(hospice):
     conflict = Citation(hospice.id, 1, "within 24 hours of the request")
     finding = Finding("r", Verdict.CONFLICT, (Claim("Within 48 hours", None, conflict),), "")
     text = describe(finding)
-    assert "Verdict: conflict" in text and "NOT PROVEN" in text and 'CONFLICT reported: [document_id: ' in text
+    assert "Verdict: conflict" in text and "NOT PROVEN" in text and "CONFLICT reported: [document_id: " in text

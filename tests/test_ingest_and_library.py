@@ -111,10 +111,7 @@ def test_search_leaves_out_policies_for_other_programs(library, store, hospice):
 
 
 def test_removes_a_running_header_whose_title_wraps_over_lines():
-    second = (
-        " \nPage 2 of  7 GG.1829: Community Based Adult Services (CBAS)  \nDischarge Notification Process \n"
-        "Revised: 10/01/2024 \n \n7. Member is no longer eligible."
-    )
+    second = " \nPage 2 of  7 GG.1829: Community Based Adult Services (CBAS)  \nDischarge Notification Process \nRevised: 10/01/2024 \n \n7. Member is no longer eligible."
     document = Document("d", "d.pdf", ("II. POLICY\n\nA. First.", second))
     assert Sectioner().passages(document)[-1].text == "7. Member is no longer eligible."
 

@@ -5,7 +5,7 @@
 {% block icon %}{{ icon('library') }}{% endblock %}
 {% block heading %}Which policy do you expect the answers in?{% endblock %}
 {% block sub %}A pinned policy is read in full for every question. The rest of the library is still searched.{% endblock %}
-{% block crumbs %}<a href="/">readiness</a> / {% if guide %}<a href="/guides">guides</a> / <a href="/guides/{{ document.id }}">{{ guide.short_name }}</a> / <b>check against policies</b>{% else %}<a href="/reviews/{{ document.id }}">{{ document.name }}</a> / <b>pin a policy</b>{% endif %}{% endblock %}
+{% block crumbs %}<a href="/">readiness</a> / {% if guide %}<a href="/guides">guides</a> / <a href="/guides/{{ document.id }}">{{ guide.short_name }}</a> / <b>check against policies</b>{% else %}<a href="/reviews">questionnaires</a> / <a href="/reviews/{{ document.id }}">{{ document.name }}</a> / <b>pin a policy</b>{% endif %}{% endblock %}
 {% block main %}
 {% if note %}<p class="note warn">{{ note }}</p>{% endif %}
 {% if no_key %}<p class="note warn">{{ no_key }}</p>{% endif %}

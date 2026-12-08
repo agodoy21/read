@@ -20,13 +20,14 @@ from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from readily.core.decide import MEASURE
-from readily.core.guides import Arrival, Ledger, Shelf, asked_in
+from readily.core.guides import Arrival, Ledger, Obligation, Shelf, asked_in
 from readily.core.ingest import Sectioner
 from readily.core.screen import GuideScreen, Refused
 from readily.core.sources import NOT_READ, TABLE, UNVERIFIED, Extraction, SectionResult
 from readily.core.verify import find_ignoring_layout
 from readily.domain import Citation, Document, Guide, Passage, Requirement, Verdict
 from readily.infra.store import Store
+from readily.web.remembered import Remembered
 
 # How the obligations can be narrowed. Every one but "everyone" means "on the plan, and …".
 FILTERS = {
@@ -40,6 +41,7 @@ FILTERS = {
 PILES = {"nothing": "Passages with nothing", "yourself": "Read these yourself"}
 # Where an obligation stands against the policies, most pressing first. The last is one nobody has checked.
 STANDS = ("conflict", "not_found", "partial", "met", "unchecked")
+MOST = 500  # obligations listed at once; a standing or a search brings up the others
 
 
 @dataclass(frozen=True)
@@ -63,8 +65,7 @@ class Entry:
 
     def matches(self, wanted: str, words: Sequence[str]) -> bool:
         on_plan = self.requirement.actor == "plan"
-        kept = {"plan": on_plan, "updated": on_plan and self.updated, "new": on_plan and self.new,
-                "measured": on_plan and self.measured, "todo": on_plan and self.todo, "everyone": True}[wanted]
+        kept = {"plan": on_plan, "updated": on_plan and self.updated, "new": on_plan and self.new, "measured": on_plan and self.measured, "todo": on_plan and self.todo, "everyone": True}[wanted]
         text = f"{self.requirement.text} {self.requirement.source.quote}".lower()
         return kept and all(word in text for word in words)
 
@@ -101,6 +102,18 @@ def marked(text: str, quotes: Sequence[str]) -> tuple[tuple[str, bool], ...]:
     return tuple(part for part in [*parts, (text[at:], False)] if part[0])
 
 
+@dataclass(frozen=True)
+class Plan:
+    """Everything the plan must do and where each obligation stands. Worked out once, for every page that counts it."""
+
+    standing: tuple[tuple[Obligation, str], ...]  # each obligation with where it stands: one of STANDS
+    decided: int  # how many of them she has decided herself
+    numbers: Mapping[str, dict[str, int]]  # for each Guide that has been read: on the plan, checked, to write or update
+
+    def counts(self) -> Counter[str]:
+        return Counter(stand for _, stand in self.standing)
+
+
 class GuideReader(Protocol):
     """What reads a Guide: all of it, or once more the passages that failed. It counts as it goes."""
 
@@ -135,6 +148,10 @@ class Readings:
 
     def running(self, document_id: str) -> bool:
         return document_id in self._running
+
+    def under_way(self) -> dict[str, tuple[int, int]]:
+        """Every Guide being read now, with (passages finished, passages to read)."""
+        return {document_id: (reader.done, reader.total) for document_id, reader in list(self._running.items())}
 
     def progress(self, document_id: str) -> tuple[int, int]:
         """(passages finished, passages to read) for the reading under way."""
@@ -191,47 +208,100 @@ def scopes_of(shelf: Shelf, guide: Guide, extraction: Extraction, waiting: set[s
     return [part for part in parts if part[2]]
 
 
+def counted(verdicts: Sequence[Verdict | None]) -> dict[str, int]:
+    """The few numbers shown for one Guide, from where each of its obligations on the plan stands."""
+    checked = [verdict for verdict in verdicts if verdict is not None]
+    return {"plan": len(verdicts), "checked": len(checked), "todo": sum(verdict is not Verdict.MET for verdict in checked)}
+
+
 def summary(blocks: Sequence[Block]) -> dict[str, int]:
-    """The few numbers the shelf and the home page show for one Guide."""
-    plan = [entry for block in blocks for entry in block.entries if entry.requirement.actor == "plan"]
-    return {"plan": len(plan), "checked": sum(e.row.verdict is not None for e in plan), "todo": sum(e.todo for e in plan)}
+    return counted([entry.row.verdict for block in blocks for entry in block.entries if entry.requirement.actor == "plan"])
 
 
 def add_guide_routes(
-    app: FastAPI, pages: Jinja2Templates, store: Store, data: Path, shelf: Shelf, readings: Readings, row_of: Callable, no_key: Callable,
+    app: FastAPI,
+    pages: Jinja2Templates,
+    store: Store,
+    data: Path,
+    shelf: Shelf,
+    readings: Readings,
+    row_of: Callable,
+    no_key: Callable,
     labels: Mapping[Verdict, str],
-) -> Callable[[], dict]:
+    remembered: Remembered,
+) -> Callable[[int], dict]:
     """Register the Guide and Obligation pages. Returns the numbers the home page shows."""
     screen = GuideScreen(*_screen_parts())
     names = {verdict.value: name for verdict, name in labels.items()} | {"unchecked": "Not checked"}
 
-    def standing() -> tuple[list[tuple], list[tuple[str, str, int]]]:
-        """Every obligation with its review row, and how many stand where: (key, name, count), most pressing first."""
-        entries = [(obligation, row_of(obligation.requirement)) for obligation in shelf.obligations()]
-        counts = Counter(stand_of(row) for _, row in entries)
-        return entries, [(key, names[key], counts[key]) for key in STANDS]
+    def the_plan() -> Plan:
+        """Two queries and one pass over the readings, however many Guides there are; then kept until something is written."""
+
+        def work() -> Plan:
+            found, decided = store.found(), store.decided()
+            verdict = lambda requirement: decided.get(requirement.id) or found.get(requirement.id)  # noqa: E731
+            numbers = {}
+            for guide in store.guides():  # replaced editions keep their numbers too
+                extraction = store.extraction(guide.document_id, Extraction)
+                if extraction:
+                    numbers[guide.document_id] = counted([verdict(r) for r in extraction.requirements if r.actor == "plan"])
+            obligations = shelf.obligations()
+            standing = tuple((obligation, stand_of(verdict(obligation.requirement))) for obligation in obligations)
+            return Plan(standing, sum(obligation.requirement.id in decided for obligation in obligations), numbers)
+
+        return remembered("plan", work)
 
     def read(guide: Guide) -> tuple[Document, list[Block] | None]:
         document = store.document(guide.document_id)
         extraction = store.extraction(guide.document_id, Extraction)
         return document, blocks_of(store, shelf, guide, document, extraction, row_of) if extraction else None
 
-    def totals() -> dict:
-        entries, stands = standing()
-        checked = sum(row.verdict is not None for _, row in entries)
-        todo = sum(row.verdict is not None and row.verdict is not Verdict.MET for _, row in entries)
-        return {"guides": len(shelf.current()), "plan": len(entries), "checked": checked, "todo": todo, "stands": stands}
+    def totals(few: int) -> dict:
+        """What the home page shows: the counts, where the plan stands, and the newest few Guides with how far each has got."""
+        plan, current = the_plan(), shelf.current()
+        counts = plan.counts()
+        checked = len(plan.standing) - counts["unchecked"]
+        return {
+            "guides": len(current),
+            "plan": len(plan.standing),
+            "checked": checked,
+            "todo": checked - counts["met"],
+            "stands": [(key, names[key], counts[key]) for key in STANDS],
+            "shelf": [(guide, plan.numbers.get(guide.document_id)) for guide in current[:few]],
+        }
 
     @app.get("/obligations")
-    def obligations_page(request: Request, state: str = "all"):
+    def obligations_page(request: Request, state: str = "all", q: str = ""):
         """Everything the plan must do, from every Guide and letter, in one list, and where it stands."""
-        entries, stands = standing()
-        wanted = state if state in STANDS else "all"
-        return pages.TemplateResponse(request, "obligations.html", {
-            "state": wanted, "stands": stands, "total": len(entries), "guides": len(shelf.current()),
-            "checked": sum(row.verdict is not None for _, row in entries), "decided": sum(row.decided for _, row in entries),
-            "shown": [(obligation, row, STANDS[::-1].index(stand_of(row))) for obligation, row in entries if wanted in ("all", stand_of(row))],
-        })
+        plan, wanted, words = the_plan(), state if state in STANDS else "all", q.lower().split()
+        overall = plan.counts()
+        matched = [(obligation, stand) for obligation, stand in plan.standing if _says(obligation, words)] if words else plan.standing
+        counts = Counter(stand for _, stand in matched)
+        kept = [(obligation, stand) for obligation, stand in matched if wanted in ("all", stand)]
+        return pages.TemplateResponse(
+            request,
+            "obligations.html",
+            {
+                "state": wanted,
+                "q": q,
+                "line": [(key, names[key], overall[key]) for key in STANDS],
+                "chips": [(key, names[key], counts[key]) for key in STANDS],
+                "matched": len(matched),
+                "total": len(plan.standing),
+                "guides": len(shelf.current()),
+                "checked": len(plan.standing) - overall["unchecked"],
+                "decided": plan.decided,
+                "found": len(kept),
+                "most": MOST,
+                # Only the rows on the page are looked up one by one.
+                "shown": [(obligation, row_of(obligation.requirement), STANDS[::-1].index(stand)) for obligation, stand in kept[:MOST]],
+            },
+        )
+
+    @app.get("/readings")
+    def readings_now():
+        """Every Guide being read now and how far it has got, for the list to show without reloading."""
+        return readings.under_way()
 
     def guide_or_404(document_id: str) -> Guide:
         guide = store.guide(document_id)
@@ -241,14 +311,19 @@ def add_guide_routes(
 
     @app.get("/guides")
     def guides_page(request: Request, refused: str = "", replaced: bool = False):
-        shown = store.guides() if replaced else shelf.current()
-        rows = []
-        for guide in shown:
-            document, blocks = read(guide)
-            rows.append((guide, document, summary(blocks) if blocks is not None else None, shelf.replaced_by(guide)))
-        return pages.TemplateResponse(request, "guides.html", {
-            "rows": rows, "refused": refused, "replaced": replaced, "hidden": len(store.guides()) - len(shelf.current()),
-        })
+        """The shelf. Nothing is opened to draw it: the page counts and the numbers are looked up for all of them at once."""
+        everything, current, plan, pages_in = store.guides(), shelf.current(), the_plan(), store.guide_pages()
+        newer = {guide.replaces: guide for guide in everything if guide.replaces}
+        return pages.TemplateResponse(
+            request,
+            "guides.html",
+            {
+                "rows": [(g, pages_in.get(g.document_id, 0), plan.numbers.get(g.document_id), newer.get(g.document_id)) for g in (everything if replaced else current)],
+                "refused": refused,
+                "replaced": replaced,
+                "hidden": len(everything) - len(current),
+            },
+        )
 
     @app.post("/guides")
     def add_guide(file: UploadFile):
@@ -274,9 +349,15 @@ def add_guide_routes(
         document, match = store.document(document_id), store.guide(like)
         if document is None or match is None:
             raise HTTPException(404, "no such upload")
-        return pages.TemplateResponse(request, "guide_arrival.html", {
-            "document": document, "match": match, "pages": len(store.document(match.document_id).pages),
-        })
+        return pages.TemplateResponse(
+            request,
+            "guide_arrival.html",
+            {
+                "document": document,
+                "match": match,
+                "pages": len(store.document(match.document_id).pages),
+            },
+        )
 
     @app.post("/guides/{document_id}/arrival")
     def answer_arrival(document_id: str, like: str = Form(), answer: str = Form()):
@@ -305,9 +386,17 @@ def add_guide_routes(
         document, blocks = read(guide)
         newer, older = shelf.replaced_by(guide), store.guide(guide.replaces) if guide.replaces else None
         context = {
-            "guide": guide, "document": document, "newer": newer, "older": older, "filter": filter, "q": q, "section": section,
-            "reading": readings.running(document_id), "progress": readings.progress(document_id),
-            "stopped": readings.stopped(document_id), "no_key": no_key(),
+            "guide": guide,
+            "document": document,
+            "newer": newer,
+            "older": older,
+            "filter": filter,
+            "q": q,
+            "section": section,
+            "reading": readings.running(document_id),
+            "progress": readings.progress(document_id),
+            "stopped": readings.stopped(document_id),
+            "no_key": no_key(),
         }
         if blocks is None:
             return pages.TemplateResponse(request, "guide.html", {**context, "read": False, "passages": len(Sectioner().passages(document))})
@@ -326,20 +415,38 @@ def add_guide_routes(
             kept = [(block, entries) for block, entries in kept if entries]
             outline = _outline(kept)
             shown = [(block, entries) for block, entries in kept if not section or block.section.heading == section]
-        return pages.TemplateResponse(request, "guide.html", {
-            **context, "read": True, "filter": wanted, "chips": chips, "ledger": ledger, "numbers": summary(blocks),
-            "piles": [("nothing", PILES["nothing"], len(piles["nothing"])), ("yourself", PILES["yourself"], ledger.yourself)],
-            "shown": shown, "outline": outline, "found": sum(len(entries) for _, entries in shown),
-            "unclaimed": extraction.unclaimed if wanted == "yourself" else (),
-            "failure": next((section.failure for section in extraction.sections if section.unread), ""),
-        })
+        return pages.TemplateResponse(
+            request,
+            "guide.html",
+            {
+                **context,
+                "read": True,
+                "filter": wanted,
+                "chips": chips,
+                "ledger": ledger,
+                "numbers": summary(blocks),
+                "piles": [("nothing", PILES["nothing"], len(piles["nothing"])), ("yourself", PILES["yourself"], ledger.yourself)],
+                "shown": shown,
+                "outline": outline,
+                "found": sum(len(entries) for _, entries in shown),
+                "unclaimed": extraction.unclaimed if wanted == "yourself" else (),
+                "failure": next((section.failure for section in extraction.sections if section.unread), ""),
+            },
+        )
 
     return totals
 
 
-def stand_of(row) -> str:
-    """Where one obligation stands: her decision if she has made one, else what the tool found, else unchecked."""
-    return row.verdict.value if row.verdict else "unchecked"
+def stand_of(verdict: Verdict | None) -> str:
+    """Where one obligation stands: by her decision if she has made one, else by what the tool found, else unchecked."""
+    return verdict.value if verdict else "unchecked"
+
+
+def _says(obligation: Obligation, words: Sequence[str]) -> bool:
+    """Whether an obligation, its sentence or its Guide's name has every one of these words."""
+    requirement = obligation.requirement
+    text = f"{requirement.text} {requirement.source.quote} {obligation.guide.short_name}".lower()
+    return all(word in text for word in words)
 
 
 def _outline(kept: Sequence[tuple[Block, tuple[Entry, ...]]]) -> list[tuple[str, int, bool]]:

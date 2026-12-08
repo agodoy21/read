@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
+from functools import lru_cache
 from pathlib import Path
 
 from readily.core.ingest import Sectioner
@@ -57,14 +58,14 @@ class Obligation:
     """One thing the plan must do, with every Guide and letter that says so.
 
     It is shown as the first Guide on the shelf read it. Another Guide states the same obligation
-    only when it carries the same sentence, layout aside: anything looser would look like proof
-    that two documents agree.
+    only when an obligation was read there from the same sentence, layout aside: anything looser
+    would look like proof that two documents agree.
     """
 
     guide: Guide  # where it was read
     requirement: Requirement  # its wording, its sentence and its page there
     updated: bool  # that Guide marks its section "(Updated …)"
-    also: tuple[Guide, ...] = ()  # other Guides and letters on file that carry the same sentence
+    also: tuple[Guide, ...] = ()  # other Guides and letters whose reading has the same sentence
 
 
 class Arrival(StrEnum):
@@ -113,25 +114,20 @@ class Shelf:
     def obligations(self) -> list[Obligation]:
         """Everything the plan must do, from every current Guide that has been read, each sentence once.
 
-        A sentence two Guides share gives its obligations once, from the first of them on the shelf;
-        the other is named beside each. Obligations on DHCS, providers and others are left out.
+        A sentence two Guides were both read from gives its obligations once, from the first of them
+        on the shelf; the other is named beside each. Obligations on DHCS, providers and others are left out.
+        One pass over the readings, so a hundred Guides cost a hundred readings and no more.
         """
-        guides = self.current()
-        words = {guide.document_id: squash("\n".join(self._store.document(guide.document_id).pages)) for guide in guides}
-        listed, taken = [], set()
-        for guide in guides:
+        read = []  # (guide, its section is marked updated, the obligation, its sentence with layout removed)
+        for guide in self.current():
             extraction = self._store.extraction(guide.document_id, Extraction)
-            mine = set()
             for section in extraction.sections if extraction else ():
-                for requirement in section.requirements:
-                    sentence = squash(requirement.source.quote)
-                    if requirement.actor != "plan" or sentence in taken:
-                        continue
-                    mine.add(sentence)
-                    also = tuple(other for other in guides if other is not guide and sentence in words[other.document_id])
-                    listed.append(Obligation(guide, requirement, section.updated, also))
-            taken |= mine
-        return listed
+                read += [(guide, section.updated, r, _sentence(r.source.quote)) for r in section.requirements if r.actor == "plan"]
+        stated: dict[str, list[Guide]] = {}  # each sentence -> the Guides that state it, in shelf order
+        for guide, _, _, sentence in read:
+            if guide not in stated.setdefault(sentence, []):
+                stated[sentence].append(guide)
+        return [Obligation(guide, r, updated, tuple(stated[sentence][1:])) for guide, updated, r, sentence in read if stated[sentence][0] is guide]
 
     def replaced_by(self, guide: Guide) -> Guide | None:
         return next((other for other in self._store.guides() if other.replaces == guide.document_id), None)
@@ -152,6 +148,12 @@ class Shelf:
         old = self._store.extraction(guide.replaces, Extraction) if guide.replaces else None
         wanted = squash(requirement.source.quote)
         return next((r for r in old.requirements if squash(r.source.quote) == wanted), None) if old else None
+
+
+@lru_cache(maxsize=200_000)
+def _sentence(quote: str) -> str:
+    """A quote with its layout removed. Kept, because the same sentences are compared on every visit."""
+    return squash(quote)
 
 
 def _obliging(document: Document | None) -> frozenset[str]:

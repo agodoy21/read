@@ -7,7 +7,10 @@ The model clients take these values through their constructors; none of them rea
 
 from __future__ import annotations
 
+import os
+import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -40,3 +43,30 @@ class Settings:
 
 
 SETTINGS = Settings()
+
+# Where the app keeps what it must not lose: the database, and the files under data/. On her own
+# machine that is the folder it is run from. On a server it is the disk, named by READILY_HOME.
+HOME = Path(os.environ.get("READILY_HOME", "."))
+DATABASE = HOME / "readily.sqlite"
+DATA = HOME / "data"
+FORMS = DATA / "forms"
+LABELS = DATA / "labels"
+ANSWER_KEY = LABELS / "hospice.csv"
+EVAL = DATA / "eval"  # the history of evaluations, the cut-offs, the second reader's notes
+CUTOFFS = EVAL / "cutoffs.json"
+TRIALS = DATA / "trials"
+
+
+def load_keys(path: Path = Path(".env")) -> None:
+    """Read KEY=value lines into the environment, without overriding what is already set."""
+    if path.exists():
+        for line in path.read_text().splitlines():
+            key, separator, value = line.partition("=")
+            if separator and not key.startswith("#"):
+                os.environ.setdefault(key.strip(), value.strip())
+
+
+def current_commit() -> str:
+    """The commit the code is at, recorded on every measurement so a number can be traced to its code."""
+    found = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=False)
+    return found.stdout.strip() or "unknown"

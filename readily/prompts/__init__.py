@@ -28,9 +28,7 @@ def split(requirement: Requirement) -> str:
 def assess(requirement: Requirement, claims: Sequence[str], passages: Sequence[Passage]) -> str:
     numbered = "\n".join(f"{number}. {claim}" for number, claim in enumerate(claims, start=1))
     shown = "\n\n".join(f"[document_id: {p.document_id} | page: {p.page} | {p.section}]\n{p.text}" for p in passages)
-    return Template(_ASSESS).substitute(
-        requirement=requirement.text, claims=numbered, passages=shown or "(none found)"
-    )
+    return Template(_ASSESS).substitute(requirement=requirement.text, claims=numbered, passages=shown or "(none found)")
 
 
 def extract(passage: Passage) -> str:

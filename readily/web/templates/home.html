@@ -4,13 +4,12 @@
 {% block icon %}{{ icon('library') }}{% endblock %}
 {% block heading %}Readiness{% endblock %}
 {% block sub %}Every requirement and every question, traced to the policy page that proves it.{% endblock %}
+{% block top %}<button type="button" id="open-feedback">Feedback</button>{% endblock %}
 {% block main %}
 {% if note %}<p class="note">{{ note }}</p>{% endif %}
 
 {#- How the work fits together. What DHCS requires comes in from the left, what DHCS asks from the right,
     and both are settled in the same place: the plan's own policies. Every station is the way in to its section. -#}
-{% set asked = namespace(questions=0, decided=0) %}
-{% for document, total, decided in reviews %}{% set asked.questions = asked.questions + total %}{% set asked.decided = asked.decided + decided %}{% endfor %}
 <nav class="flow" aria-label="How the work fits together">
   <a class="station" href="/guides">
     <span class="role">DHCS requires</span>
@@ -21,9 +20,9 @@
   <span class="link" aria-hidden="true"><i>read into</i><span class="arrow"></span></span>
   <a class="station" href="/obligations">
     <span class="role">The plan must do</span>
-    <b class="count">{{ guides.plan }}</b>
+    <b class="count">{{ '{:,}'.format(guides.plan) }}</b>
     <span class="what">{{ 'obligation' if guides.plan == 1 else 'obligations' }}</span>
-    <span class="fine">{{ guides.checked }} checked{% if guides.todo %} · <span class="state partial">{{ guides.todo }} to write or update</span>{% endif %}</span>
+    <span class="fine">{{ '{:,}'.format(guides.checked) }} checked{% if guides.todo %} · <span class="state partial">{{ guides.todo }} to write or update</span>{% endif %}</span>
     {% if guides.plan %}
     <span class="line thin">{% for key, name, count in guides.stands if count %}<span class="{{ key }}" style="flex-grow: {{ count }}"></span>{% endfor %}</span>
     {% endif %}
@@ -33,33 +32,93 @@
     <span class="role">Your policies prove it</span>
     <b class="count">{{ policies }}</b>
     <span class="what">{{ 'policy' if policies == 1 else 'policies' }}</span>
-    <span class="fine">{{ medi_cal }} searched for evidence</span>
+    <span class="fine">{{ medi_cal }} searched · {{ '{:,}'.format(commitments) }} commitments</span>
   </a>
   <span class="link back" aria-hidden="true"><i>answered from</i><span class="arrow"></span></span>
-  <a class="station" href="{{ '/reviews/' ~ reviews[0][0].id if reviews|length == 1 else '#your-reviews' }}">
+  <a class="station" href="{{ '/reviews/' ~ reviews[0][0].id if asked.forms == 1 else '/reviews' if asked.forms else '#questionnaire' }}">
     <span class="role">DHCS asks</span>
-    <b class="count">{{ asked.questions }}</b>
+    <b class="count">{{ '{:,}'.format(asked.questions) }}</b>
     <span class="what">{{ 'question' if asked.questions == 1 else 'questions' }}</span>
-    <span class="fine">{% if reviews %}{{ asked.decided }} decided · {{ reviews|length }} {{ 'questionnaire' if reviews|length == 1 else 'questionnaires' }}{% else %}No questionnaire yet{% endif %}</span>
+    <span class="fine">{% if asked.forms %}{{ asked.decided }} decided · {{ asked.forms }} {{ 'questionnaire' if asked.forms == 1 else 'questionnaires' }}{% else %}No questionnaire yet{% endif %}</span>
   </a>
 </nav>
 <p class="flow-says">Both roads end at your policies. Close the gaps on the left now, and the questionnaire on the right is already answered when it arrives.</p>
 
-<section class="card leads" data-href="/policies">
-  <header class="card-head">
-    <div class="grow">
-      <h2><a href="/policies">Policies</a></h2>
-      <p class="meta">{{ policies }} loaded · <span data-tip="{{ tips.medi_cal }}">{{ medi_cal }} apply to Medi-Cal</span></p>
-    </div>
-    <a class="button" href="/policies">Browse</a>
-    <form method="post" action="/policies" enctype="multipart/form-data">
-      <label class="button">{{ icon('upload') }} Add or update policies
-        <input type="file" name="files" accept="application/pdf" multiple data-send hidden>
-      </label>
+{#- Two things she comes here to do, side by side. Each takes a file and shows what is already under way. -#}
+<h2 class="part">Do</h2>
+<div class="tasks">
+  <section class="card task">
+    <header class="card-head">
+      <div>
+        <p class="eyebrow">When DHCS publishes</p>
+        <h2>Review a DHCS Guide</h2>
+        <p class="meta">A Guide or a letter is read into obligations, then checked against your policies.</p>
+      </div>
+    </header>
+    <form method="post" action="/guides" enctype="multipart/form-data" class="drop small">
+      <input type="file" name="file" accept="application/pdf" data-send aria-label="Guide or letter">
+      <span class="drop-icon">{{ icon('upload') }}</span>
+      <strong>Drop a Guide or a letter</strong>
+      <span class="meta">or click to browse · PDF</span>
+      <span class="busy" role="status">
+        <strong>Uploading <span data-file></span></strong>
+        <span class="meta">Checking that it is a Guide or a letter.</span>
+      </span>
     </form>
-  </header>
-</section>
+    <div class="table">
+      <div class="table-head"><span>Continue</span><span>Progress</span></div>
+      {% for guide, numbers in guides.shelf %}
+      <a class="table-row" href="/guides/{{ guide.document_id }}">
+        <span class="name">{{ icon('page') }} <span class="clip" title="{{ guide.title }}">{{ guide.short_name }}</span></span>
+        <span class="meta">{% if numbers %}{{ numbers.plan }} obligations · {{ numbers.checked }} checked{% else %}not read yet{% endif %}</span>
+      </a>
+      {% else %}
+      <p class="empty">Nothing under way.</p>
+      {% endfor %}
+      {% if guides.guides > guides.shelf|length %}
+      <a class="table-row more" href="/guides"><span>The newest {{ guides.shelf|length }} of {{ guides.guides }}</span><span>All Guides and letters</span></a>
+      {% endif %}
+    </div>
+  </section>
 
+  <section class="card task" id="questionnaire">
+    <header class="card-head">
+      <div>
+        <p class="eyebrow">When DHCS asks</p>
+        <h2>Review a questionnaire</h2>
+        <p class="meta">Each question is checked against your policies. You decide every row.</p>
+      </div>
+    </header>
+    {% if refused %}<p class="note warn refused" role="alert">{{ refused }}</p>{% endif %}
+    <form method="post" action="/reviews" enctype="multipart/form-data" class="drop small">
+      <input type="file" name="file" accept="application/pdf" data-send aria-label="Submission Review Form">
+      <span class="drop-icon">{{ icon('upload') }}</span>
+      <strong>Drop a Submission Review Form</strong>
+      <span class="meta">or click to browse · PDF</span>
+      <span class="busy" role="status">
+        <strong>Uploading <span data-file></span></strong>
+        <span class="meta">Reading its questions. Nothing is kept unless it is a Submission Review Form.</span>
+      </span>
+    </form>
+    <div class="table">
+      <div class="table-head"><span>Continue</span><span>Progress</span></div>
+      {% for document, total, checked, decided in reviews %}
+      <a class="table-row" href="/reviews/{{ document.id }}">
+        <span class="name">{{ icon('review') }} <span class="clip" title="{{ document.name }}">{{ document.name }}</span></span>
+        <span class="meta">{{ total }} rows · <span data-tip="{{ tips.decided }}" class="end">{{ decided }} decided</span></span>
+      </a>
+      {% else %}
+      <p class="empty">Nothing under way.</p>
+      {% endfor %}
+      {% if asked.forms > reviews|length %}
+      <a class="table-row more" href="/reviews"><span>The newest {{ reviews|length }} of {{ asked.forms }}</span><span>All questionnaires</span></a>
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+{#- What the two tasks draw on. Places to look things up and keep them current, not things to do. -#}
+<h2 class="part">On file</h2>
 <section class="card leads" data-href="/guides">
   <header class="card-head">
     <div class="grow">
@@ -67,11 +126,7 @@
       <p class="meta">What DHCS requires · {{ guides.guides }} loaded</p>
     </div>
     <a class="button" href="/guides">Browse</a>
-    <form method="post" action="/guides" enctype="multipart/form-data">
-      <label class="button">{{ icon('upload') }} Add a guide
-        <input type="file" name="file" accept="application/pdf" data-send hidden>
-      </label>
-    </form>
+    <span class="hold" aria-hidden="true"></span>
   </header>
 </section>
 
@@ -79,7 +134,7 @@
   <header class="card-head">
     <div class="grow">
       <h2><a href="/obligations">Obligations</a></h2>
-      <p class="meta">What the plan must do · {% if guides.plan %}<span data-tip="{{ tips.guide_plan }}">{{ guides.plan }} from every Guide and letter</span> · {{ guides.checked }} checked{% if guides.todo %} · <span data-tip="{{ tips.guide_todo }}">{{ guides.todo }} to write or update</span>{% endif %}{% else %}none yet: read a Guide or a letter{% endif %}</p>
+      <p class="meta">What the plan must do · {% if guides.plan %}<span data-tip="{{ tips.guide_plan }}">{{ '{:,}'.format(guides.plan) }} from every Guide and letter</span> · {{ '{:,}'.format(guides.checked) }} checked{% if guides.todo %} · <span data-tip="{{ tips.guide_todo }}">{{ guides.todo }} to write or update</span>{% endif %}{% else %}none yet: read a Guide or a letter{% endif %}</p>
     </div>
     <a class="button" href="/obligations">Browse</a>
     <span class="hold" aria-hidden="true"></span>
@@ -91,47 +146,62 @@
   {% endif %}
 </section>
 
-<section class="card">
+<section class="card leads" data-href="/policies">
   <header class="card-head">
-    <div>
-      <h2>Start a review</h2>
-      <p class="meta">What DHCS asks · Each question is checked against the policies. You decide every row.</p>
+    <div class="grow">
+      <h2><a href="/policies">Policies</a></h2>
+      <p class="meta">{{ policies }} loaded · <span data-tip="{{ tips.medi_cal }}">{{ medi_cal }} apply to Medi-Cal</span> · <span data-tip="{{ tips.commitments }}">{{ '{:,}'.format(commitments) }} commitments</span></p>
     </div>
+    <a class="button" href="/policies">Browse</a>
+    <form method="post" action="/policies" enctype="multipart/form-data">
+      <label class="button">{{ icon('upload') }} Add or update policies
+        <input type="file" name="files" accept="application/pdf" multiple data-send hidden>
+      </label>
+    </form>
   </header>
-  {% if refused %}<p class="note warn refused" role="alert">{{ refused }}</p>{% endif %}
-  <form method="post" action="/reviews" enctype="multipart/form-data" class="drop">
-    <input type="file" name="file" accept="application/pdf" data-send aria-label="Submission Review Form">
-    <span class="drop-icon">{{ icon('upload') }}</span>
-    <strong>Drag a Submission Review Form here</strong>
-    <span class="meta">or click to browse from your computer</span>
-    <span class="button">Browse files</span>
-    <span class="pills"><span class="pill">PDF</span><span class="pill">One form per review</span></span>
-    <span class="busy" role="status">
-      <strong>Uploading <span data-file></span></strong>
-      <span class="meta">Reading its questions. Nothing is kept unless it is a Submission Review Form.</span>
-    </span>
-  </form>
 </section>
 
-<section class="card" id="your-reviews">
-  <header class="card-head">
-    <div>
-      <h2>Your reviews</h2>
-      <p class="meta">{{ reviews|length }} {{ 'review' if reviews|length == 1 else 'reviews' }}</p>
-    </div>
-  </header>
-  {% if reviews %}
-  <div class="table">
-    <div class="table-head"><span>Name</span><span>Progress</span></div>
-    {% for document, total, decided in reviews %}
-    <a class="table-row" href="/reviews/{{ document.id }}">
-      <span class="name">{{ icon('review') }} {{ document.name }}</span>
-      <span class="meta">{{ total }} rows · <span data-tip="{{ tips.decided }}">{{ decided }} decided</span></span>
-    </a>
-    {% endfor %}
+{#- Feedback: one field, in the middle of the page. It is not sent anywhere yet; the place where it will be is marked below. -#}
+<dialog id="feedback" aria-labelledby="feedback-title">
+  <form class="ask">
+    <header>
+      <h2 id="feedback-title">Feedback</h2>
+      <button type="button" class="close" data-close aria-label="Close">{{ icon('close') }}</button>
+    </header>
+    <p class="meta">What worked, what did not, what is missing. One sentence is enough.</p>
+    <textarea name="feedback" rows="6" maxlength="2000" placeholder="I was trying to…" aria-label="Your feedback" required></textarea>
+    <footer>
+      <span class="meta" data-keys></span>
+      <button type="button" data-close>Cancel</button>
+      <button class="primary" disabled>Send feedback</button>
+    </footer>
+  </form>
+  <div class="thanks" role="status" hidden>
+    <span class="tick">{{ icon('check') }}</span>
+    <h2>Thank you.</h2>
+    <p class="meta">Every note makes this better.</p>
   </div>
-  {% else %}
-  <p class="empty">No reviews yet. Drop a form above to start one.</p>
-  {% endif %}
-</section>
+</dialog>
+<script>
+  // Feedback: opens on the button and keeps a draft until it is sent. Closing is the same for every dialog; see the base page.
+  const dialog = document.getElementById('feedback'), ask = dialog.querySelector('.ask'), thanks = dialog.querySelector('.thanks');
+  const field = ask.querySelector('textarea'), send = ask.querySelector('.primary');
+  ask.querySelector('[data-keys]').textContent = `${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} Enter to send`;
+  document.getElementById('open-feedback').addEventListener('click', () => { dialog.showModal(); field.focus(); });
+  field.addEventListener('input', () => { send.disabled = !field.value.trim(); });
+  field.addEventListener('keydown', (event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) ask.requestSubmit(); });
+  ask.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!field.value.trim()) return;
+    send.dataset.sending = 'Sending…';
+    await new Promise((sent) => setTimeout(sent, 700));  // TODO: send field.value to wherever feedback goes; nothing leaves the page yet
+    ask.hidden = true; thanks.hidden = false;
+    setTimeout(() => dialog.close(), 2200);
+  });
+  dialog.addEventListener('close', () => {  // after a thank-you the form starts clean; after a Cancel the draft is kept
+    if (thanks.hidden) return;
+    ask.reset(); send.disabled = true; send.removeAttribute('data-sending');
+    ask.hidden = false; thanks.hidden = true;
+  });
+</script>
 {% endblock %}

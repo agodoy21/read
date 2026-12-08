@@ -11,7 +11,7 @@ It is built for someone who would rather be slow than wrong: **the tool never st
 | Status | Working prototype. The form check runs end to end from the command line and the web pages. Guide extraction runs from the command line |
 | Stack | Python 3.12, `uv`, SQLite, FastAPI with server-rendered pages. No front-end build |
 | Model | One language model behind a single interface, used to split requirements and to propose quotes. It never names a verdict |
-| Tests | 150, none of which calls a real model |
+| Tests | 177, none of which calls a real model |
 
 ---
 
@@ -24,6 +24,7 @@ It is built for someone who would rather be slow than wrong: **the tool never st
 - [The web pages](#the-web-pages)
 - [Commands](#commands)
 - [Trials](#trials)
+- [Deploying](#deploying)
 - [Design](#design)
 - [Testing](#testing)
 - [Measuring it](#measuring-it)
@@ -130,18 +131,23 @@ Without `--only`, every question runs. `--pin` reads those policies in full for 
 
 ## The web pages
 
-Eight screens, rendered on the server.
+Eleven screens, rendered on the server.
 
 | Screen | What it is for |
 |---|---|
-| **Home** | Library counts, starting a review by dropping a form, and the list of reviews |
+| **Home** | How the work fits together, the two tasks (review a Guide, review a questionnaire) with the newest few of each under way, and what is on file |
+| **Questionnaires** | Every questionnaire on file with how far it has got: questions, checked, decided, left to decide |
 | **Before a run** | What was read from the form (the count and the first questions), the policies to read in full, and how long the run should take |
 | **Review** | Filter chips, the list of rows, and one row at a time: its claims, each quote with policy and page, the closest passages that were not accepted, and the decision buttons |
 | **Guides** | The regulator's Guides and letters on file, with how many obligations fall on the plan and how many are still to write or update |
+| **One policy** | The policy read into its commitments: its sentences, one by one, exactly as written, each marked must, may or states, with what rests on it ("Relied on by: Q14"). A revised policy says which sentences went and which answers rested on them. The page text is one click away |
+| **Commitments** | A search across every policy: a few words in, sentences out, each with its policy and page. Her Ctrl-F, done once |
 | **One Guide** | Every passage beside the obligations read from it, a line that accounts for every passage, search, and filters: on the plan, updated this edition, new since the last edition, with a number or deadline |
-| **Obligations** | Everything the plan must do, from every Guide and letter, in one list. One line shows where it stands: evidence found, partly found, conflict, not found, not checked. A sentence two Guides share is listed once |
+| **Obligations** | Everything the plan must do, from every Guide and letter, in one list. One line shows where it stands: evidence found, partly found, conflict, not found, not checked. A sentence two Guides share is listed once. A long list shows its first 500; a search or a standing brings up the others |
 | **Export** | The gap list as CSV: what to write or update, one line per claim |
 | **Policies** | The current revision of every policy, filterable, and each policy's pages with the sections that are searched |
+
+**A hundred Guides, a hundred questionnaires.** The home page lists the newest four of each and links to the rest. The counts on every page come from two queries and one pass over the readings, however many there are, and are kept until something is written (`readily/web/remembered.py`). Measured on a copy with 100 Guides of 145 pages, 100 questionnaires and 53,700 obligations: every page under half a second.
 
 **Starting a review.** A dropped file is screened before anything is kept. The screen is code, not a model, and the first check that fails gives the reason shown beside the drop area:
 
@@ -181,7 +187,7 @@ The tool has two kinds of user, and the commands fall into two groups. All take 
 
 | Command | Does | Needs the model |
 |---|---|---|
-| `serve [--port 8787] [--decide]` | Opens the web pages | Only to run a review |
+| `serve [--host 127.0.0.1] [--port 8787] [--decide]` | Opens the web pages. Any host but this machine's needs `READILY_PASSWORD` | Only to run a review |
 | `load <folder>` | Adds a folder of policies to the library | No |
 | `search "<words>"` | Searches current policies | No |
 | `form <pdf>` | Lists the questions in a Submission Review Form | No |
@@ -203,6 +209,7 @@ Everything here is for one purpose: change the tool, and know whether the change
 | `trial compare <before> <after>` | Two runs side by side: what was fixed, what broke, which answers changed |
 | `labels <pdf> [--tune Q1,Q2]` | Writes a blank answer key for a form, as CSV |
 | `calibrate <pdf> <key.csv>` | Rates the answer key's sentences against random ones and saves the cut-offs |
+| `commitments` | Reads every loaded policy into its commitments afresh, one sentence at a time. About a second |
 | `tag [--limit N]` | Tags every policy sentence once, and counts commitments the heading rule leaves out |
 | `guide-tags <pdf>` | Rates every Guide sentence as an obligation, on whom, and how firm |
 | `evaluate <pdf> <key.csv> [--runs 3] [--sealed] [--pin …] [--decide]` | Scores one set of questions; `--runs` reports how steady the answers are |
@@ -255,6 +262,43 @@ data/trials/
 
 `baseline` means the latest run of that set-up; `baseline@20261208-101500` means that run. Every command that makes or shows a run ends by printing the folder it is kept in. `data/` is ignored by git, so runs stay on the machine that made them.
 
+## Deploying
+
+`render.yaml` is the whole deployment on Render: one web service and a 1 GB disk. Nothing else is needed.
+
+| Part | How | Why |
+|---|---|---|
+| Build | Render's Python runtime, `uv sync --locked --no-dev` | The same lock file the checks use. No image to maintain |
+| Start | `python -m readily serve --host 0.0.0.0 --port $PORT` | The same command as on a laptop, with two options |
+| What is kept | `READILY_HOME=/var/readily`, on the disk | The database and `data/` survive every deploy and restart |
+| The door | `READILY_PASSWORD`, generated by Render | The pages show the policies and can spend the model key. The app will not listen beyond the machine it runs on without a password |
+| Health | `/healthz` | Open, says nothing about the data, and answers only if the database does |
+| Deploys | After the `checks` workflow passes on `main` | A commit that fails its tests is never served |
+| Keys | Typed into the dashboard once | No secret is in the repository |
+
+To deploy:
+
+1. Push `main`.
+2. In the Render dashboard, in the workspace that should own it: **New**, **Blueprint**, pick this repository. Render asks for the two keys and shows what it will create and what it costs.
+3. Open the service's address. The browser asks for a name and a password: any name, and the value of `READILY_PASSWORD` from the service's **Environment** page.
+4. Put the library on the disk. Either add the policies from the **Policies** page, or copy what is already on a laptop and restart the service:
+
+```bash
+ssh srv-XXXX@ssh.oregon.render.com mkdir -p /var/readily/data
+```
+
+```bash
+scp -s readily.sqlite srv-XXXX@ssh.oregon.render.com:/var/readily/readily.sqlite
+```
+
+```bash
+scp -s -r data/policies data/guides data/forms srv-XXXX@ssh.oregon.render.com:/var/readily/data/
+```
+
+The address before the colon is the service's own; the dashboard shows it under **Connect**, **SSH**.
+
+Three things to know. The service runs as one instance, because the database is one file and reviews run inside the web process. A deploy restarts it: a review that is running keeps its finished rows and is resumed with **Run**, and a Guide being read is read again. The disk is snapshotted by Render once a day.
+
 ## Design
 
 Plain classes with one job each. Three interfaces carry all the flexibility; there are no base classes, registries or frameworks.
@@ -267,23 +311,29 @@ Plain classes with one job each. Three interfaces carry all the flexibility; the
 
 ```
 readily/
-  __main__.py     the commands
-  config.py       which models the app uses, and how many questions run at once: the one place to change them
+  __main__.py     three lines: `python -m readily` starts the command line
+  cli/            the command line. A handler reads its arguments, calls one function and prints
+    common.py     the options commands share (--pin, --decide) and how progress is shown
+    library.py    load, search, commitments, tag, demo, serve
+    reviews.py    form, check, stats, guide, guide-tags
+    measuring.py  labels, evaluate, trial, calibrate, judge
+  config.py       which models the app uses, how many questions run at once, where files live, and the keys: the one place to change them
   wiring.py       where the objects are put together, for the commands and the web pages alike
-  domain.py       the data every part shares: Document, Passage, Citation, Requirement, Claim, Finding, Decision, Verdict
+  domain.py       the data every part shares: Document, Passage, Citation, Requirement, Claim, Finding, Decision, Verdict, Commitment
   demo.py         an invented library and review
   prompts/        the words sent to the models, as files
 
   core/           the rules: from a policy PDF and a form to a proven finding. No vendor, no SQL, no HTTP
     ingest.py     PdfLoader (file or bytes to Document), Sectioner (Document to Passages)
     library.py    which revision of each policy is current
-    search.py     KeywordRetriever (full-text search), PinnedPolicies and Glossary
+    search.py     KeywordRetriever (full-text search), SentenceRetriever (by the sentence; off unless switched on), PinnedPolicies and Glossary
     sources.py    QuestionnaireParser, GuideExtractor, and the check for uncovered "must" sentences
     screen.py     FormScreen and GuideScreen: is an upload the kind of document it was dropped as? Code only
+    commitments.py  a policy read into its sentences; what rests on each; what a revision removed and added
     guides.py     Shelf (which Guides are on file, and whether a new file replaces one), Ledger, and the trace from a form question to a Guide page
     verify.py     QuoteVerifier: proves a quote is on its page. No model
     assess.py     Assessor: one requirement to one Finding
-    review.py     ComplianceReview: runs a document, reusing decided findings when that is safe
+    review.py     ComplianceReview: reuses decided findings when that is safe. assess_all: the one way many requirements are assessed
     decide.py     the DecisionModel interface and its uses: ClaimScorer, RankedRetriever, SecondLook, ConflictProbe
     tags.py       SentenceTagger and Guide sentence rating
     model.py      the LanguageModel interface
@@ -298,15 +348,20 @@ readily/
     evaluate.py   Labels, Judge, Score, History, Evaluation, Consistency: measures the tool against an answer key
     judge.py      ModelJudge and DecisionJudge: second readers for answers with no label
     stats.py      the numbers for one run of a form
-    trial.py      Trial, Trials: a set-up run over a whole form, kept in its own folder, and compared
+    trial.py      Trial, Trials, run_trial: a set-up run over a whole form, kept in its own folder, and compared
+    calibrate.py  rates accepted sentences against random ones and fits the decision model's cut-offs
 
   web/            the pages. Thin routes; objects are wired once
     app.py        the routes for reviews, policies and export
-    guides.py     the routes for Guides and letters
+    guides.py     the routes for Guides, letters and obligations
+    commitments.py  the routes for one policy and for the search across all of them
+    remembered.py  a counted view, kept until the database changes
+    gate.py       one password for the whole app, when it runs on a server
     templates/    the pages
     static/       one stylesheet and the logo
 
 tests/            unit tests for all of the above, on fakes; they prove the rules, not the judgement
+render.yaml       the deployment: one web service and a disk
 ```
 
 The folders depend one way. `core` knows `domain`, `prompts` and the store, and reaches the models only through its two interfaces. `infra` implements those interfaces. `measure` and `web` sit on top of `core`, and only `wiring.py` and `__main__.py` know every part.
@@ -330,7 +385,7 @@ Documents and requirements are identified by content hashes. "Has this changed?"
 uv run pytest
 ```
 
-150 tests pass; two of them run on a real form and is skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
+177 tests pass; three of them run on the real files and are skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
 
 The tests that matter most:
 
@@ -344,6 +399,25 @@ The tests that matter most:
 | Web pages | A failed row shows as "Could not assess"; decisions are kept as history; the gap list never answers for an undecided row |
 | Guides | A new file is new, held, or looks like one on file; a replaced edition leaves the list; new-since is decided by the sentence alone; the ledger's piles sum to the passages; a Guide is never listed as a review; she chooses how much to check |
 | Upload | A file that is not a form is refused with its reason and nothing is kept; the same form twice is one review; several rows run at once and one failure stops none |
+
+### Checks before a commit, and on GitHub
+
+```bash
+uv run pre-commit install     # once, after cloning
+```
+
+From then on every commit is checked, and every push runs the tests first. The same checks run on GitHub for each push to `main` and each pull request into it (`.github/workflows/checks.yml`), so nothing reaches `main` unchecked.
+
+| Check | What it guards |
+|---|---|
+| `ruff check` | Likely bugs, unused code, import order, outdated syntax. The rules are in `pyproject.toml` |
+| `ruff format` | One layout for all the code, so a diff shows what changed and nothing else |
+| No model keys | A key pasted anywhere but `.env` stops the commit |
+| No large files, no private keys | Sample PDFs and databases stay out of the repository |
+| Whitespace, YAML, TOML, merge marks | The small things that break a build |
+| Tests, before a push | The whole suite. It calls no model and takes a few seconds |
+
+Prompts are left out of the whitespace fixes on purpose: a prompt's bytes are its version.
 
 ## Measuring it
 
@@ -457,7 +531,7 @@ Measured on one sample library and one form, on 7 Dec 2026. These are small samp
 - **Guides are not yet checked against the policies**, and are not in the web pages.
 - **The filled PDF form** is not built; the export is the CSV gap list.
 - **Scanned PDFs** are not supported. The sample files all carry text.
-- **One user.** There are no logins.
+- **One user.** There are no accounts. On a server one password opens the whole app.
 
 ## What comes next
 

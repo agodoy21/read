@@ -21,8 +21,7 @@ GUIDE = Document(
     "guide",
     "guide.pdf",
     (
-        "IV. OVERSIGHT\n(Updated January 2026)\n\nMCPs must audit each ECM Provider annually. "
-        "MCPs must also report results to DHCS within 30 days. This section describes the programme.",
+        "IV. OVERSIGHT\n(Updated January 2026)\n\nMCPs must audit each ECM Provider annually. MCPs must also report results to DHCS within 30 days. This section describes the programme.",
         "V. BACKGROUND\n\nThe programme began in 2022 and has grown since.",
     ),
 )
@@ -31,8 +30,7 @@ FORM = Document(
     "form",
     "form.pdf",
     (
-        "SUBMISSION REVIEW FORM\nReview Findings:\n1. Does the P&P state that hospice is provided upon\n"
-        "election?\n(Reference: APL 25-008, page 1)\n Yes   No\nCitation:\n",
+        "SUBMISSION REVIEW FORM\nReview Findings:\n1. Does the P&P state that hospice is provided upon\nelection?\n(Reference: APL 25-008, page 1)\n Yes   No\nCitation:\n",
         "Rev. 08/2023\n2\n. Does the P&P state that Members remain enrolled?\n(Reference: APL 25 -008, pages 1-2)\n"
         " Yes   No\nCitation:\n3. Does the P&P regard ing audits allow inspection?\n(Reference: APL 25-008, page 16)",
     ),

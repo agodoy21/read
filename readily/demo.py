@@ -39,8 +39,7 @@ _NOTICES = (
     "to deny or change a requested service.\n",
 )
 _QUESTIONS = (
-    "Does the P&P state that a Member who elects hospice is entitled to two 90-day periods followed by an "
-    "unlimited number of 60-day periods?",
+    "Does the P&P state that a Member who elects hospice is entitled to two 90-day periods followed by an unlimited number of 60-day periods?",
     "Does the P&P state that the plan will respond to hospice referrals within 24 hours from in-Network Providers?",
     "Does the P&P state that Members remain enrolled in the plan while receiving hospice care?",
     "Does the P&P state that the Hospice Provider must notify the plan of a hospice election by the next business day?",
@@ -55,10 +54,7 @@ def seed(store: Store, library: Library) -> Document:
     library.add(_policy("EX.200", "Member Notices", _NOTICES))
 
     form = Document(FORM_ID, f"Demo hospice form ({LETTER})", ("\n\n".join(_QUESTIONS),))
-    requirements = tuple(
-        Requirement(f"demo-q{n}", text, "plan", Citation(form.id, 1, text), label=f"Q{n}", reference=f"{LETTER}, page 2")
-        for n, text in enumerate(_QUESTIONS, start=1)
-    )
+    requirements = tuple(Requirement(f"demo-q{n}", text, "plan", Citation(form.id, 1, text), label=f"Q{n}", reference=f"{LETTER}, page 2") for n, text in enumerate(_QUESTIONS, start=1))
     store.save_document(form)
     store.save_extraction(form.id, Extraction((SectionResult("Questions", 1, False, requirements, None),)))
 
@@ -71,15 +67,18 @@ def seed(store: Store, library: Library) -> Document:
 
     q1, q2, q3, q4, _ = requirements
     for finding in (
-        _finding(q1, [Claim("Two 90-day periods", periods), Claim("Then an unlimited number of 60-day periods", periods)],
-                 "The policy states both parts in one sentence."),
-        _finding(q2, [Claim("Responds to hospice referrals within 24 hours", within_24), Claim("From in-Network Providers", None)],
-                 "The 24 hours are stated. The policy says Hospice Provider and never in-Network Provider.",
-                 near=closest, terms=('Is "Hospice Provider" the same as "in-Network Provider"?',)),
-        _finding(q3, [Claim("Members stay enrolled while receiving hospice care", None)],
-                 "No passage says what happens to enrolment during hospice care.", near=closest),
-        _finding(q4, [Claim("The Hospice Provider notifies the plan by the next business day", None, seven_days)],
-                 "The policy allows up to seven calendar days, which is looser than the next business day."),
+        _finding(q1, [Claim("Two 90-day periods", periods), Claim("Then an unlimited number of 60-day periods", periods)], "The policy states both parts in one sentence."),
+        _finding(
+            q2,
+            [Claim("Responds to hospice referrals within 24 hours", within_24), Claim("From in-Network Providers", None)],
+            "The 24 hours are stated. The policy says Hospice Provider and never in-Network Provider.",
+            near=closest,
+            terms=('Is "Hospice Provider" the same as "in-Network Provider"?',),
+        ),
+        _finding(q3, [Claim("Members stay enrolled while receiving hospice care", None)], "No passage says what happens to enrolment during hospice care.", near=closest),
+        _finding(
+            q4, [Claim("The Hospice Provider notifies the plan by the next business day", None, seven_days)], "The policy allows up to seven calendar days, which is looser than the next business day."
+        ),
     ):
         store.save_finding(finding, library.state())
     return form

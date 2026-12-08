@@ -58,6 +58,28 @@ class Requirement:
     reference: str = ""  # "APL 25-008, page 2" on a form
 
 
+class Binds(StrEnum):
+    """How a policy sentence binds, read from its own words. A label for reading and filtering, never a gate:
+    on the real library a quarter of accepted evidence sits in sentences that say neither "shall" nor "must"."""
+
+    MUST = "must"  # must, shall, required to, will, responsible for, may not
+    MAY = "may"  # may
+    STATES = "states"  # says how things are: a definition, a condition, a consequence
+
+
+@dataclass(frozen=True)
+class Commitment:
+    """One sentence of a policy's Purpose, Policy or Procedure, exactly as written."""
+
+    id: str  # hash of the revision and the sentence, layout aside
+    document_id: str  # the revision it is in
+    page: int
+    section: str
+    text: str  # the sentence, word for word
+    binds: Binds
+    measured: bool  # carries a number, a period or a deadline
+
+
 @dataclass(frozen=True)
 class Guide:
     """A regulator's Guide or letter on file. Its Document holds the pages; this holds what it is called."""

@@ -3,9 +3,11 @@
 {% from "tips.html" import tips %}
 {% block title %}Policies · Readily{% endblock %}
 {% block icon %}{{ icon('library') }}{% endblock %}
+{% block body_class %}wide{% endblock %}
 {% block heading %}Policies{% endblock %}
 {% block sub %}The current revision of every policy. Only these are searched for evidence.{% endblock %}
 {% block actions %}
+  <a class="button" href="/commitments">Search commitments</a>
   <form method="post" action="/policies" enctype="multipart/form-data">
     <label class="button">{{ icon('upload') }} Add or update policies
       <input type="file" name="files" accept="application/pdf" multiple data-send hidden>
@@ -37,6 +39,8 @@
     <button type="button" class="sort" data-sort="date">Revised</button>
     <button type="button" class="sort">Applies to</button>
     <button type="button" class="sort" data-sort="number">Pages</button>
+    <button type="button" class="sort" data-sort="number"><span data-tip="{{ tips.commitments }}" class="end">Commitments</span></button>
+    <button type="button" class="sort" data-sort="number"><span data-tip="{{ tips.binds_relied }}" class="end">Relied on</span></button>
   </div>
 </section>
 </div>
@@ -52,6 +56,8 @@
         {% else %}<span class="meta">not stated</span>{% endfor %}
       </span>
       <span class="meta">{{ p.pages|length }}</span>
+      <span class="meta">{{ commitments.get(p.id, 0) }}</span>
+      <span>{% if relied.get(p.id) %}<span class="state partial">{{ relied[p.id] }}</span>{% endif %}</span>
     </a>
     {% else %}
     <p class="empty">No policies here yet. Add some with the button above.</p>

@@ -15,8 +15,10 @@ from enum import StrEnum
 from readily import prompts
 from readily.core.decide import ClaimScorer, Cutoffs
 from readily.core.model import LanguageModel
+from readily.core.search import KeywordRetriever, likely_policies
 from readily.core.verify import QuoteVerifier
 from readily.domain import Citation, Finding, Passage, Requirement
+from readily.infra.store import Store
 from readily.measure.stats import NAMES
 
 
@@ -33,6 +35,18 @@ class Opinion:
     outcome: Ruling  # typed, so the reply's schema allows nothing else
     reason: str = ""
     missed: Citation | None = None  # for too_strict: the passage that states what the tool called unproven
+
+
+def reading_for(store: Store, questions: Sequence[Requirement]) -> Callable[[Finding], list[Passage]]:
+    """What a second reader is shown for one answer: the whole of the policy most questions point at,
+    and the whole of every policy the answer quotes. One rule, so every second reader judges on the same text."""
+    votes = likely_policies((question.text for question in questions), KeywordRetriever(store))
+    main = [document_id for document_id, _ in votes.most_common(1)]
+
+    def read(finding: Finding) -> list[Passage]:
+        return [passage for document_id in dict.fromkeys([*main, *finding.cited_documents]) for passage in store.passages_of(document_id)]
+
+    return read
 
 
 class ModelJudge:

@@ -63,6 +63,17 @@ class Assessor:
         self._pinned = tuple(pinned)  # read whole for every requirement; see PinnedPolicies
         self._reviewers = tuple(reviewers)  # optional: each looks again at the claims of the first reading
 
+    @property
+    def produced_by(self) -> str:
+        """Everything that shapes an answer: the model, the prompts, the search, the pinned revisions, the reviewers.
+
+        Recorded on each finding, so a stored answer can be told apart from one this set-up would give.
+        """
+        search = getattr(self._retriever, "name", "")
+        pinned = " ".join(sorted({passage.document_id[:8] for passage in self._pinned}))
+        parts = [self._model.name, f"prompts {prompts.VERSION}", search, f"pinned {pinned}" if pinned else "", *(r.name for r in self._reviewers)]
+        return " / ".join(part for part in parts if part)
+
     def assess(self, requirement: Requirement) -> Finding:
         texts = self._model.ask(prompts.split(requirement), DraftClaims).claims
         if not texts:
@@ -75,9 +86,7 @@ class Assessor:
         answers = {answer.claim: answer for answer in draft.claims}
         unanswered = DraftClaim(claim=0)
         claims = tuple(
-            Claim(text, self._verifier.locate(answer.evidence), self._verifier.locate(answer.conflict))
-            for number, text in enumerate(texts, start=1)
-            for answer in [answers.get(number, unanswered)]
+            Claim(text, self._verifier.locate(answer.evidence), self._verifier.locate(answer.conflict)) for number, text in enumerate(texts, start=1) for answer in [answers.get(number, unanswered)]
         )
         for reviewer in self._reviewers:
             claims = reviewer.review(requirement, claims, passages)
@@ -89,7 +98,7 @@ class Assessor:
             rationale=draft.rationale,
             near_misses=() if fully_proven else tuple(_cite(p) for p in searched[:3]),
             term_questions=draft.term_questions,
-            produced_by=" / ".join([self._model.name, f"prompts {prompts.VERSION}", *(r.name for r in self._reviewers)]),
+            produced_by=self.produced_by,
         )
 
     def _passages_for(self, queries: Sequence[str]) -> list[Passage]:

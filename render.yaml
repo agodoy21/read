@@ -1,0 +1,29 @@
+# Readily on Render: one web service, and a disk for the database and the uploaded files.
+# Create it from the dashboard (New > Blueprint) in the workspace that should own it.
+#
+# One instance, on purpose: the database is one SQLite file, and reviews and Guide readings run
+# inside the web process. A disk allows only one instance anyway.
+services:
+  - type: web
+    name: readily
+    runtime: python
+    plan: starter  # a disk needs a paid instance; a free one forgets the library on every restart
+    region: oregon
+    branch: main
+    autoDeployTrigger: checksPass  # only a commit that passed the `checks` workflow is deployed
+    buildCommand: uv sync --locked --no-dev
+    startCommand: uv run --no-sync python -m readily serve --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    disk:
+      name: readily
+      mountPath: /var/readily
+      sizeGB: 1
+    envVars:
+      - key: READILY_HOME  # the database and data/ live on the disk
+        value: /var/readily
+      - key: READILY_PASSWORD  # the app will not serve without one; read it in the dashboard after the first deploy
+        generateValue: true
+      - key: ANTHROPIC_API_KEY  # asked for once, when the Blueprint is created; never written here
+        sync: false
+      - key: TYPESAFE_API_KEY  # optional: the decision model
+        sync: false

@@ -10,6 +10,7 @@ import hashlib
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
+from readily.core.commitments import commitments_of
 from readily.core.ingest import Sectioner
 from readily.domain import Document
 from readily.infra.store import Store
@@ -47,9 +48,24 @@ class Library:
         self._store.save_document(policy, current=True)
         passages = self._sectioner.passages(policy)
         self._store.index_passages(passages)
+        self._store.index_commitments(commitments_of(passages))  # the same text, one sentence at a time
         if self._tagger:
             self._tagger.tag(passages)
         return Added.NEW if current is None else Added.REVISION
+
+    def fill_commitments(self, afresh: bool = False) -> int:
+        """Read into commitments every current policy that has none yet, or all of them `afresh`. Returns how many were read.
+
+        For a library loaded before commitments existed, or after the rule for a commitment changed.
+        It asks no model and takes about a second.
+        """
+        if afresh:
+            self._store.clear_commitments()
+        have = self._store.commitment_counts()
+        waiting = [policy for policy in self.current() if policy.id not in have]
+        for policy in waiting:
+            self._store.index_commitments(commitments_of(self._sectioner.passages(policy)))
+        return len(waiting)
 
     def current(self) -> list[Document]:
         """The latest revision of every policy."""

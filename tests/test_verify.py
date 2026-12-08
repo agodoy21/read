@@ -14,7 +14,7 @@ def test_finds_a_quote_across_a_line_break_and_returns_the_page_wording():
 
 
 def test_ignores_case_and_curly_quotes():
-    assert find_ignoring_layout("THE PLAN’S “COVERED” SERVICES", "all of the plan's \"covered\" services apply")
+    assert find_ignoring_layout("THE PLAN’S “COVERED” SERVICES", 'all of the plan\'s "covered" services apply')
 
 
 def test_rejects_a_quote_altered_by_one_word():
@@ -35,9 +35,7 @@ def verifier(*pages: str) -> QuoteVerifier:
 
 
 def test_corrects_a_page_number_that_is_one_off():
-    found = verifier("nothing relevant here", "the plan shall respond within 14 days").locate(
-        Citation("doc", 1, "plan shall respond within 14 days")
-    )
+    found = verifier("nothing relevant here", "the plan shall respond within 14 days").locate(Citation("doc", 1, "plan shall respond within 14 days"))
     assert found == Citation("doc", 2, "plan shall respond within 14 days")
 
 

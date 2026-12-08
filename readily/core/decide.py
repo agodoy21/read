@@ -121,12 +121,7 @@ class ClaimScorer:
         A sentence that was tagged at load as committing the plan to nothing is left out.
         """
         wanted = _stems(claim)
-        pairs = [
-            (sentence, passage)
-            for passage in passages
-            for sentence in sentences(passage.text)
-            if (only is None or only(sentence)) and self._may_commit(sentence)
-        ]
+        pairs = [(sentence, passage) for passage in passages for sentence in sentences(passage.text) if (only is None or only(sentence)) and self._may_commit(sentence)]
         return sorted(pairs, key=lambda pair: len(wanted & _stems(pair[0])), reverse=True)[: self._shortlist]
 
     def _may_commit(self, sentence: str) -> bool:
@@ -154,6 +149,8 @@ def _stems(text: str) -> set[str]:
 
 class RankedRetriever:
     """Search wide by keyword, then keep the passages whose best sentence a decision model rates highest."""
+
+    name = "ranked search"  # recorded on each finding it helped produce
 
     def __init__(self, inner: Retriever, scorer: ClaimScorer, wide: int = 40):
         self._inner = inner
@@ -236,10 +233,7 @@ class ConflictProbe:
         self._cutoffs = cutoffs
 
     def review(self, requirement: Requirement, claims: Sequence[Claim], passages: Sequence[Passage]) -> tuple[Claim, ...]:
-        return tuple(
-            self._probe(requirement, claim, passages) if not claim.conflict and MEASURE.search(claim.text) else claim
-            for claim in claims
-        )
+        return tuple(self._probe(requirement, claim, passages) if not claim.conflict and MEASURE.search(claim.text) else claim for claim in claims)
 
     def _probe(self, requirement: Requirement, claim: Claim, passages: Sequence[Passage]) -> Claim:
         found = self._scorer.best(claim.text, passages, question=DIFFERS, only=lambda s: bool(MEASURE.search(s)))
@@ -267,4 +261,3 @@ def fit(scored: Sequence[tuple[float, bool]], sure: float = 0.9) -> Cutoffs:
         return best
 
     return Cutoffs(likely=lowest(sure), related=lowest(0.5))
-

@@ -14,9 +14,29 @@ dependencies = [
 [dependency-groups]
 dev = [
     "httpx>=0.29.0",
+    "pre-commit>=4.7.0",
     "pytest>=9.2.0",
+    "pyyaml>=6.0.4",
+    "ruff>=0.17.6",
 ]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 200  # the code is written wide: one thought a line, however long the thought
+target-version = "py312"
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, import order, likely bugs, modern syntax, simplifications, comprehensions, ruff's own
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "C4", "RUF"]
+ignore = [
+    "SIM905",  # "a b c".split() is how a list of words is written here
+    "SIM108",  # an if/else that reads in two lines is not improved by a nested one-liner
+    "RUF001",  # curly quotes and dashes are in the code on purpose: PDFs are full of them
+]
+
+[tool.ruff.lint.flake8-bugbear]
+# Calls that are safe as argument defaults: FastAPI's form fields, and a frozen value object.
+extend-immutable-calls = ["fastapi.Form", "readily.core.decide.Cutoffs"]

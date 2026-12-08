@@ -48,7 +48,12 @@ def test_home_lists_the_library_and_the_review(client):
     assert "<h1>Readiness</h1>" in page and '<a href="/">readiness</a>' in client.get("/policies").text  # the page is named for the whole job
     assert "Demo hospice form (APL 99-001)" in page and "5 rows · 0 decided" in words(page)
     assert 'data-href="/policies"' in page and 'data-href="/guides"' in page  # each card leads to its list
+    assert 'id="open-feedback"' in page and '<dialog id="feedback"' in page and "Send feedback" in page
+    assert 'id="open-feedback"' not in client.get("/policies").text  # the home page only
+    assert '<dialog id="viewer"' in page and 'target="page"' in client.get(f"/reviews/{FORM_ID}?filter=all&row=demo-q2").text  # a cited page opens over this one
     said = words(page)  # the picture of how the work fits together, with the real counts
+    assert said.index("Review a DHCS Guide") < said.index("Review a questionnaire") < said.index("On file") < said.rindex("Guides and letters")
+    assert "Drop a Guide or a letter" in said and "Drop a Submission Review Form" in said  # two things to do, each with its own way in
     assert "DHCS requires 0 Guides and letters" in said and "Your policies prove it 2 policies" in said
     assert "DHCS asks 5 questions 0 decided · 1 questionnaire" in said and "checked against" in said and "answered from" in said
     assert 'data-tip="Only policies marked Medi-Cal are searched for evidence.' in page
@@ -120,7 +125,7 @@ def test_the_library_lists_current_policies_and_filters_by_program(client):
 
 
 def test_a_policy_shows_its_pages_and_what_is_searched(client):
-    page = client.get("/policies/demo-EX.100").text
+    page = client.get("/policies/demo-EX.100?view=pages").text
     assert "Revised 01 Sep 2024 · 2 pages · applies to Medi-Cal" in page
     assert 'href="#page-1"' in page and 'href="#page-2"' in page  # the searched sections, by page
     assert 'id="page-2"' in page and "seven (7) calendar days" in page
@@ -143,10 +148,7 @@ def test_a_pinned_policy_is_saved_and_shown_and_an_unknown_one_is_refused(client
     assert "Read in full: EX.100, EX.200" in client.get(f"/reviews/{FORM_ID}").text
 
 
-FORM = tuple(
-    f"{n}. Does the P&P state that requirement number {n} is met in full by the plan?\n(Reference: APL 25-008, page {n})\n Yes   No\nCitation:\n"
-    for n in range(1, 7)
-)
+FORM = tuple(f"{n}. Does the P&P state that requirement number {n} is met in full by the plan?\n(Reference: APL 25-008, page {n})\n Yes   No\nCitation:\n" for n in range(1, 7))
 
 
 def upload(client: TestClient, name: str, body: bytes) -> str:
@@ -212,3 +214,59 @@ def test_a_run_assesses_several_questions_at_once_and_one_failure_stops_none(sto
     assert review.most > 1 and not runs.running(form.id)
     failed = {r.label for r in extraction.requirements if runs.error(r.id)}
     assert failed == {"Q2"} and runs.error(extraction.requirements[1].id) == "model down"
+
+
+def test_a_policy_is_shown_one_sentence_at_a_time_with_what_rests_on_each(client):
+    page = words(client.get("/policies/demo-EX.100").text)
+    assert "5 commitments, one sentence each, exactly as written: 3 must, 0 may, 2 state how things are." in page
+    assert "4 carry a number or a deadline. 3 are relied on as evidence." in page  # one of the four is a letter's number
+    assert "Example Health Plan shall respond to a hospice referral from a Hospice Provider within twenty-four (24) hours of receipt." in page
+    assert "Relied on by: Demo hospice form (APL 99-001), Q2" in page and "Open page 1" in page
+
+    raw = client.get("/policies/demo-EX.100").text
+    assert raw.index("data-pinned") < raw.index('class="search"') < raw.index('class="chips"') < raw.index("data-list")  # search and filters pin above the list
+
+    relied = words(client.get("/policies/demo-EX.100?kind=relied").text)
+    assert "3 commitments shown" in relied and "shall not require prior authorization" not in relied
+    found = words(client.get("/policies/demo-EX.100?kind=all&q=seven+calendar").text)
+    assert "1 commitment shown" in found and "no later than seven (7) calendar days" in found
+    procedure = words(client.get("/policies/demo-EX.100?kind=all&section=PROCEDURE").text)
+    assert "2 commitments shown" in procedure and "twenty-four (24) hours" not in procedure.split("commitments shown")[1]
+
+
+def test_a_quote_on_a_review_row_leads_to_its_sentence_in_the_policy(client, store):
+    row = client.get(f"/reviews/{FORM_ID}?filter=all&row=demo-q2").text
+    sentence = next(c for c in store.commitments_of("demo-EX.100") if "twenty-four (24) hours" in c.text)
+    assert f'href="/policies/demo-EX.100#c{sentence.id}"' in row and "In the policy" in row
+    assert f'id="c{sentence.id}"' in client.get("/policies/demo-EX.100").text
+
+
+def test_commitments_are_searched_across_the_library_and_the_list_counts_them(client):
+    asking = words(client.get("/commitments").text)
+    assert "7 sentences in 2 policies" in asking and "Type a few words and get sentences back" in asking
+    found = words(client.get("/commitments?q=written+notice+business+days").text)
+    assert "EX.200" in found and "shall send written notice to the Member within three (3) business days" in found
+    assert "Must" in found and "Number or deadline" in found
+    relied = client.get("/commitments?q=hospice+referral+hours").text
+    assert "Relied on" in relied and 'href="/policies/demo-EX.100#c' in relied
+    assert "No sentence in your policies says that" in client.get("/commitments?q=xylophone").text
+
+    listed = client.get("/policies").text
+    assert 'data-sort="number"><span data-tip="A policy&#39;s sentences' in listed and "Search commitments" in listed
+    assert words(client.get("/").text).count("7 commitments") == 2  # on the home picture, and beside the policies
+
+
+def test_a_revised_policy_says_which_sentences_went_and_which_answers_rested_on_them(client, store, library):
+    from datetime import date
+
+    from readily.demo import _HOSPICE
+    from readily.domain import Document, PolicyHeader
+
+    revised = tuple(page.replace("within twenty-four (24) hours of receipt", "within two (2) business days of receipt") for page in _HOSPICE)
+    header = PolicyHeader("EX.100", "Hospice Coverage", frozenset({"Medi-Cal"}), date(2025, 6, 1))
+    library.add(Document("demo-EX.100-2025", "EX.100.pdf", revised, header))
+
+    note = words(client.get("/policies/demo-EX.100-2025").text)
+    assert "This revision removed 1 commitment and added 1 since the one of 01 Sep 2024." in note
+    assert "1 answer rested on a sentence that went: Demo hospice form (APL 99-001), Q2. It needs another look." in note
+    assert "This is an older revision" in client.get("/policies/demo-EX.100").text

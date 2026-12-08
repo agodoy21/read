@@ -14,7 +14,10 @@
 </head>
 <body class="{% block body_class %}{% endblock %}">
   <div class="frame">
-    <a class="brand" href="/"><img src="{{ asset('readily-logo.svg') }}" alt="Readily" width="108" height="28"></a>
+    <div class="top">
+      <a class="brand" href="/"><img src="{{ asset('readily-logo.svg') }}" alt="Readily" width="108" height="28"></a>
+      {% block top %}{% endblock %}
+    </div>
     <header class="hero">
       <span class="hero-icon">{% block icon %}{% endblock %}</span>
       <div class="hero-text">
@@ -26,6 +29,19 @@
     <nav class="crumbs">{% block crumbs %}{% endblock %}</nav>
     <main>{% block main %}{% endblock %}</main>
   </div>
+  <dialog id="viewer" class="viewer" aria-labelledby="viewer-title">
+    <header>
+      <div>
+        <h2 id="viewer-title"></h2>
+        <p class="meta" data-sub></p>
+      </div>
+      <span class="grow"></span>
+      <a class="button" data-pdf target="_blank" hidden>Open the PDF</a>
+      <a class="button" data-tab target="_blank">Open in a new tab</a>
+      <button type="button" class="close" data-close aria-label="Close">{{ line_icon('close') }}</button>
+    </header>
+    <div class="viewer-body"></div>
+  </dialog>
   <nav class="jump" aria-label="Move through the page" hidden>
     <button type="button" class="end" aria-label="Back to top" data-tip="Back to top">{{ line_icon('up') }}</button>
     <button type="button" class="end" aria-label="Go to the bottom" data-tip="Go to the bottom">{{ line_icon('down') }}</button>
@@ -83,6 +99,7 @@
         const before = bar.offsetHeight;
         bar.classList.toggle('stuck', pin);
         bar.style.setProperty('--given-up', pin ? `${before - bar.offsetHeight}px` : '0px');
+        page.style.setProperty('--pinned', pin ? `${bar.offsetHeight}px` : '0px');  // whatever floats beside the list sits under the bar
       });
     });
 
@@ -92,7 +109,10 @@
       const list = document.querySelector('[data-list]'), bar = document.querySelector('.pinned.stuck');
       if (!list) return;
       const under = bar ? bar.getBoundingClientRect().bottom : 16, top = list.getBoundingClientRect().top;
-      if (top < under) scrollBy({ top: top - under, behavior: 'instant' });
+      if (top >= under) return;
+      // Never so far that a pinned bar comes unpinned: its mark above it must stay just out of view.
+      const mark = bar ? bar.previousElementSibling.getBoundingClientRect().top + 1 : -Infinity;
+      scrollBy({ top: Math.max(top - under, mark), behavior: 'instant' });
     };
 
     // A list already on the page is filtered as she types. Nothing is fetched.
@@ -172,6 +192,33 @@
       change(address.href, form.querySelector('button'));
     });
     addEventListener('popstate', () => location.reload());  // Back and Forward show the page that address means
+
+    // Any dialog closes on its Close or Cancel button and on a click outside it. Esc is the browser's own.
+    document.querySelectorAll('dialog').forEach((dialog) =>
+      dialog.addEventListener('click', (event) => { if (event.target === dialog || event.target.closest('[data-close]')) dialog.close(); }));
+
+    // A cited page opens over the page she is on, so she keeps her place. A modified click still opens a new tab.
+    const viewer = document.getElementById('viewer'), sheet = viewer.querySelector('.viewer-body');
+    document.addEventListener('click', async (event) => {
+      const link = event.target.closest('a[target="page"]');
+      if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.button) return;
+      event.preventDefault();
+      const [title, sub, pdf, tab] = ['h2', '[data-sub]', '[data-pdf]', '[data-tab]'].map((part) => viewer.querySelector(part));
+      title.textContent = 'Opening the page…'; sub.textContent = ''; pdf.hidden = true; tab.href = link.href;
+      sheet.replaceChildren();
+      viewer.showModal();
+      try {
+        const cited = new DOMParser().parseFromString(await (await fetch(link.href)).text(), 'text/html');
+        title.textContent = cited.querySelector('h1').textContent;
+        sub.textContent = cited.querySelector('.hero-text p').textContent;
+        const file = cited.querySelector('.hero-actions a');
+        if (file) { pdf.href = file.href; pdf.hidden = false; }
+        sheet.append(...cited.querySelectorAll('main > section'));
+        sheet.querySelector('mark')?.scrollIntoView({ block: 'center' });
+      } catch {
+        location.assign(link.href);  // the plain way still works
+      }
+    });
 
     // A card that leads somewhere can be clicked anywhere outside its own buttons and links.
     document.querySelectorAll('[data-href]').forEach((card) =>

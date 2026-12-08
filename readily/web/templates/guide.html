@@ -68,6 +68,7 @@
   {{ ledger.obliging }} sentences say must, shall or required: {{ ledger.obliging - ledger.unclaimed }} are inside an obligation, {{ ledger.unclaimed }} {{ 'is' if ledger.unclaimed == 1 else 'are' }} not.
 </p>
 
+<div class="pinned" data-pinned>
 <form method="get" class="search" data-swap data-region="search">
   <input type="hidden" name="filter" value="{{ filter }}">
   <input type="search" name="q" value="{{ q }}" placeholder="Search obligations, such as: authorization 5 days" autocomplete="off">
@@ -82,6 +83,7 @@
   <a class="chip pile {{ 'on' if key == filter }}" href="?filter={{ key }}" data-swap data-tip="{{ tips['guide_' ~ key] }}">{{ name }} <b>{{ count }}</b></a>
   {% endfor %}
 </nav>
+</div>
 
 <div class="split" data-region="list" data-list>
   <ol class="rows">

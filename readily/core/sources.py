@@ -9,10 +9,11 @@ from collections import Counter
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Protocol
 
 from readily import prompts
-from readily.core.ingest import Sectioner
+from readily.core.ingest import PdfLoader, Sectioner
 from readily.core.model import LanguageModel, ModelError
 from readily.core.verify import QuoteVerifier, squash
 from readily.domain import Citation, Document, Passage, Requirement
@@ -113,18 +114,14 @@ class GuideExtractor:
         try:
             return self._read(passage)
         except (ModelError, ExtractionError) as error:
-            return SectionResult(
-                passage.section, passage.page, "(Updated" in passage.text, (), f"{NOT_READ} ({error})"
-            )
+            return SectionResult(passage.section, passage.page, "(Updated" in passage.text, (), f"{NOT_READ} ({error})")
         finally:
             with self._counting:
                 self.done += 1
 
     def _read(self, passage: Passage) -> SectionResult:
         def result(requirements: Iterable[Requirement], none_because: str | None) -> SectionResult:
-            return SectionResult(
-                passage.section, passage.page, "(Updated" in passage.text, tuple(requirements), none_because
-            )
+            return SectionResult(passage.section, passage.page, "(Updated" in passage.text, tuple(requirements), none_because)
 
         if mostly_table(passage.text):
             return result((), TABLE)
@@ -233,3 +230,8 @@ def _page_of(offset: int, page_starts: list[int]) -> int:
 def _requirement(document_id: str, text: str, actor: str, source: Citation, **extra: str) -> Requirement:
     digest = hashlib.sha256(f"{document_id}:{squash(text)}".encode()).hexdigest()[:16]
     return Requirement(digest, text, actor, source, **extra)
+
+
+def form_questions(path: Path) -> list[Requirement]:
+    """The questions of a Submission Review Form, read from its PDF."""
+    return QuestionnaireParser().requirements(PdfLoader().load(path)).requirements

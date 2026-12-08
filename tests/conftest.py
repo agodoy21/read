@@ -82,9 +82,7 @@ def tiny_pdf(*pages: str) -> bytes:
     ]
     for index, page in enumerate(pages):
         text = "BT /F1 10 Tf 12 TL 40 760 Td " + " ".join(f"({escaped(line)}) Tj T*" for line in page.split("\n")) + " ET"
-        objects.append(
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {5 + 2 * index} 0 R >>"
-        )
+        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {5 + 2 * index} 0 R >>")
         objects.append(f"<< /Length {len(text)} >>\nstream\n{text}\nendstream")
 
     out, offsets = b"%PDF-1.4\n", []

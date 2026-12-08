@@ -1,0 +1,42 @@
+# Checks that run before every commit, and again in CI on pushes and pull requests to main.
+# Set up once after cloning:  uv run pre-commit install
+default_install_hook_types: [pre-commit, pre-push]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: ^readily/prompts/.*\.md$  # a prompt's bytes are its version; they are not tidied
+      - id: end-of-file-fixer
+        exclude: ^readily/prompts/.*\.md$
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files  # sample PDFs and databases stay out of the repository
+        args: [--maxkb=500]
+      - id: detect-private-key
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check  # lint, fixing what is safe to fix; the rules are in pyproject.toml
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: no-model-keys
+        name: no model keys in the code
+        description: Keys live in .env, which is never committed. This stops one pasted anywhere else.
+        language: pygrep
+        entry: '(sk-ant-[A-Za-z0-9_-]{10,}|(ANTHROPIC|TYPESAFE)_API_KEY=\S)'
+        exclude: ^\.pre-commit-config\.yaml$
+      - id: tests
+        name: tests
+        description: The whole suite, before a push. It calls no model and takes a few seconds.
+        language: system
+        entry: uv run pytest -q
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

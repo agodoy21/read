@@ -11,9 +11,7 @@ from readily.core.verify import QuoteVerifier
 from readily.domain import Citation, Claim, Decision, Document, Requirement, Verdict
 
 EVIDENCE = Citation("x", 1, "quote")
-REQUIREMENT = Requirement(
-    "req-1", "Does the P&P state hospice is provided on election, within 24 hours?", "plan", Citation("form", 1, "q")
-)
+REQUIREMENT = Requirement("req-1", "Does the P&P state hospice is provided on election, within 24 hours?", "plan", Citation("form", 1, "q"))
 
 
 @pytest.mark.parametrize(
