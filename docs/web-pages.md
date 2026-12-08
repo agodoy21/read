@@ -29,6 +29,7 @@ Things it is careful about:
 - On the Review screen the rows are a slim rail at the left. Under the pointer it opens over the page and names where each row stands; the page itself does not move.
 - **View the questionnaire** (or **View the Guide**) opens the whole document over the review, page after page, with the open row's sentence marked.
 - A decision that differs from what the tool found asks, once, what she found: she can search the policies for the sentence, name a policy, paste the sentence, or skip all of it. A sentence she gives is looked for on the page like any other quote. Found, it is kept with her decision and can be opened; not found, her words are kept and said to be unproven.
+- **Help me find it** opens the policies over the whole page for the open row. The searches worth trying first are already made out: each claim not yet proven, the deadline it turns on, the policies the tool already quoted, and the whole question. She can type her own words, narrow by program, by kind of sentence and by policy, open any sentence on its page, and save her decision with the sentence she picked.
 - **Open** shows the page text with the quote marked. Because the verifier returns the page's own wording, marking it needs no fuzzy matching.
 - Undecided rows are exported as undecided, never as answers.
 - A banner warns when the policy quoted most does not cite the regulatory letter the form is about.
@@ -61,7 +62,7 @@ This is the half of the job that comes first in the year: read what DHCS publish
 
 ## Work under way
 
-A review being assessed, a Guide being read and a file being uploaded are shown in one small tray at the bottom left of every page, so she can leave a run and still see it end. It lists several at once, opens on hover and folds to a mark and a number. A finished task says how it went: done, done with issues (how many rows or passages could not be done) or failed (with the reason), and stays until she dismisses it. The background work reports to one registry (`readily/web/activity.py`), and the pages ask one address, `/activity`, only while something is running.
+A review being assessed, a Guide being read and a file being uploaded are shown in one small tray at the bottom left of every page, so she can leave a run and still see it end. It lists several at once, opens on hover and folds to a mark and a number. A finished task says how it went: done, done with issues (how many rows or passages could not be done) or failed (with the reason), and stays until she dismisses it. The background work reports to one registry (`readily/web/activity.py`), and one script asks one address, `/activity`, only while something is running. A page that shows a task of its own, such as a Guide being read or a review being run, marks that part of the page and is kept up to date from the same answer.
 
 ## Counts that stay true
 

@@ -13,7 +13,8 @@ from readily.core.model import ModelError
 from readily.demo import FORM_ID, seed
 from readily.errors import ReadilyError, report, said
 from readily.infra.claude import ClaudeModel
-from readily.web.app import Runs, create_app
+from readily.web.app import create_app
+from readily.web.runs import Runs
 
 log = logging.getLogger("test")
 

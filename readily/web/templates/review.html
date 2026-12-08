@@ -19,6 +19,7 @@
 {% block main %}
 {% if notice %}<p class="note warn">{{ notice }}</p>{% endif %}
 {% if blocked %}<p class="note warn">{{ blocked }}</p>{% endif %}
+{% if running %}<span hidden data-task="review:{{ document.id }}" data-task-running="reload"></span>{% endif %}{# rows appear as they finish; see tray.js #}
 
 {#- A review has two parts, and they are never mixed. Decide: the rows she has not decided, by what the tool found.
     Summary: the rows she has decided, by what she decided. A row is in exactly one of them. -#}
@@ -166,6 +167,7 @@
       {% for verdict, name in verdicts.items() if verdict != current.verdict %}
       <button name="verdict" value="{{ verdict.value }}">{{ name }}</button>
       {% endfor %}
+      <button type="button" id="find" class="find" data-tip="{{ tips.find }}">Help me find it <kbd>F</kbd></button>
       {% else %}
       <input name="note" placeholder="Note (optional)">
       <button id="accept" class="primary" name="verdict" value="{{ f.verdict.value }}">Accept “{{ verdicts[f.verdict] }}” <kbd>A</kbd></button>
@@ -173,6 +175,7 @@
       {% for verdict, name in verdicts.items() if verdict != f.verdict %}
       <button name="verdict" value="{{ verdict.value }}">{{ name }}</button>
       {% endfor %}
+      <button type="button" id="find" class="find" data-tip="{{ tips.find }}">Help me find it <kbd>F</kbd></button>
       {% endif %}
     </form>
 
@@ -218,8 +221,8 @@
         <input type="search" data-find placeholder="A few words of the sentence, such as: election within 24 hours" autocomplete="off"></label>
       <ol class="found" data-found></ol>
       <label>Policy
-        <input name="policy" list="policy-names" placeholder="Number or title, such as GG.1503" autocomplete="off"></label>
-      <datalist id="policy-names"></datalist>
+        <input name="policy" data-policy-box placeholder="Number or title, such as GG.1503" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="policy-list"></label>
+      <ol class="found" id="policy-list"></ol>
       <label><span data-sentence></span>
         <textarea name="quote" rows="4" placeholder="Paste the sentence from the policy. It is looked for on the page, so it can be opened later."></textarea></label>
     </div>
@@ -233,82 +236,66 @@
   </form>
 </dialog>
 
-<script>
-  // Pressing anything but Accept asks what she found, in one dialog whose words fit the decision she is making.
-  {
-    const dialog = document.getElementById('evidence'), form = dialog.querySelector('form'), field = (name) => form.querySelector(`[name="${name}"]`);
-    const [find, found, proof] = ['[data-find]', '[data-found]', '[data-proof]'].map((part) => form.querySelector(part));
-    const ASKS = {
-      met: ['Evidence found', 'Which sentence proves it? Search the policies or paste it.', 'The sentence that proves it', 'Note (optional)'],
-      partial: ['Partly found', 'Which sentence proves part of it, and what is missing?', 'The sentence that proves part of it', 'What is missing'],
-      conflict: ['Conflict', 'Which sentence contradicts the requirement?', 'The sentence that conflicts', 'How it conflicts'],
-      not_found: ['Not found', 'Why is what the tool found not enough?', '', 'Why (optional)'],
-    };
-    let listed = false;
-    document.querySelectorAll('.decide button[name="verdict"]:not(#accept)').forEach((button) =>
-      button.addEventListener('click', async (event) => {
-        event.preventDefault();
-        const [title, says, sentence, note] = ASKS[button.value], decide = button.form;
-        form.action = decide.action;
-        dialog.querySelector('h2').textContent = title;
-        form.querySelector('[data-says]').textContent = says;
-        form.querySelector('[data-sentence]').textContent = sentence;
-        field('verdict').value = button.value;
-        field('note').value = decide.querySelector('[name="note"]').value;  // a note already typed comes along
-        field('note').placeholder = note;
-        proof.hidden = !sentence;
-        dialog.showModal();
-        (sentence ? find : field('note')).focus();
-        if (listed) return;
-        listed = true;
-        try {
-          const { names } = await (await fetch('/policy-names')).json();
-          document.getElementById('policy-names').replaceChildren(...names.map((name) => Object.assign(document.createElement('option'), { value: name })));
-        } catch { listed = false; }  // she can still type the number
-      }));
 
-    // A few words bring up the sentences that hold them. Picking one fills in the policy and the sentence.
-    let waiting;
-    const search = async () => {
-      const words = find.value.trim();
-      if (words.length < 3) return found.replaceChildren();
-      let hits = [];
-      try { hits = (await (await fetch(`/commitments/find?q=${encodeURIComponent(words)}`)).json()).found; } catch { return; }
-      if (words !== find.value.trim()) return;  // she has typed on; a later answer is coming
-      found.replaceChildren(...hits.map((hit) => {
-        const row = document.createElement('li'), pick = document.createElement('button'), where = document.createElement('b'), text = document.createElement('span');
-        pick.type = 'button'; where.textContent = `${hit.number}, page ${hit.page}`; text.textContent = hit.text;
-        pick.append(where, text);
-        pick.addEventListener('click', () => {
-          field('policy').value = `${hit.number} · ${hit.title}`;
-          field('quote').value = hit.text;
-          found.replaceChildren(); find.value = '';
-          field('note').focus();
-        });
-        row.append(pick);
-        return row;
-      }));
-      if (!hits.length) found.replaceChildren(Object.assign(document.createElement('li'), { className: 'meta', textContent: 'No sentence in the policies has those words.' }));
-    };
-    find.addEventListener('input', () => { clearTimeout(waiting); waiting = setTimeout(search, 220); });
-    find.addEventListener('keydown', (event) => { if (event.key === 'Enter') event.preventDefault(); });  // Enter in the search must not save
-    dialog.addEventListener('close', () => { found.replaceChildren(); find.value = ''; });
-  }
-
-  // The rail opens with the open row in view, so moving on with J and K never loses the place in a long list.
-  {
-    const rail = document.querySelector('.review .rows'), here = rail?.querySelector('.here');
-    if (here) rail.scrollTop = here.offsetTop - rail.clientHeight / 2;
-  }
-  document.addEventListener('keydown', (event) => {
-    if (event.target.matches('input, textarea, select') || event.metaKey || event.ctrlKey || event.altKey) return;
-    const target = { j: 'next', k: 'prev', a: 'accept' }[event.key.toLowerCase()];
-    const element = target && document.getElementById(target);
-    if (element) { event.preventDefault(); element.click(); }
-  });
-  {% if running %}
-  // Rows appear as they finish. Do not reload while she is typing a note.
-  setInterval(() => { if (!document.activeElement.matches('input, textarea')) location.reload(); }, 3000);
-  {% endif %}
-</script>
+{% if leads %}
+{#- The finder: the policies searched by hand for the open row, over the whole page. It opens with the searches worth
+    trying first already made out (see core/leads.py), and a decision can be saved from inside it, with the sentence she picked. -#}
+{% set r = current.requirement %}
+<dialog id="finder" class="viewer finder" aria-labelledby="finder-title">
+  <header>
+    <div class="grow">
+      <h2 id="finder-title">Help me find it</h2>
+      <p class="meta"><b>{{ r.label }}</b> · {{ r.text }}</p>
+    </div>
+    <button type="button" class="close" data-close aria-label="Close">{{ icon('close') }}</button>
+  </header>
+  <div class="finder-body">
+    <aside class="finder-side">
+      <h3>Where to look first</h3>
+      <ol class="leads">
+        {% for lead in leads %}
+        <li><button type="button" data-lead data-query="{{ lead.query }}" data-policy="{{ lead.policy }}" data-kind="{{ 'measured' if lead.measured else 'all' }}"><span class="meta">{{ lead.label }}</span>{{ lead.query }}</button></li>
+        {% endfor %}
+      </ol>
+      <h3>Narrow it</h3>
+      <div class="chips" data-filter="programs" role="group" aria-label="Which policies">
+        <button type="button" class="chip on" value="medi-cal" data-tip="{{ tips.medi_cal }}">Medi-Cal</button>
+        <button type="button" class="chip" value="all">All programs</button>
+      </div>
+      <div class="chips" data-filter="kind" role="group" aria-label="Which sentences">
+        <button type="button" class="chip on" value="all">Any sentence</button>
+        <button type="button" class="chip" value="must" data-tip="{{ tips.binds_must }}">Must</button>
+        <button type="button" class="chip" value="may" data-tip="{{ tips.binds_may }}">May</button>
+        <button type="button" class="chip" value="states" data-tip="{{ tips.binds_states }}">States</button>
+        <button type="button" class="chip" value="measured">Number or deadline</button>
+      </div>
+      <label>Only in one policy
+        <input name="within" data-policy-box placeholder="Any policy" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="finder-policies"></label>
+      <ol class="found" id="finder-policies"></ol>
+    </aside>
+    <section class="finder-main">
+      <form class="search" data-search>
+        <input type="search" name="q" placeholder="Words a policy would use, such as: election form five calendar days" autocomplete="off" aria-label="Search the policies">
+        <button>Search</button>
+      </form>
+      <p class="meta" data-count role="status"></p>
+      <ol class="hits" data-hits></ol>
+    </section>
+  </div>
+  <form method="post" action="/reviews/{{ document.id }}/rows/{{ r.id }}/decision" class="finder-decide">
+    <input type="hidden" name="filter" value="{{ filter }}"><input type="hidden" name="view" value="{{ view }}">
+    <input type="hidden" name="policy"><input type="hidden" name="quote">
+    <p class="chosen" data-chosen></p>
+    <input name="note" placeholder="Note (optional)" autocomplete="off" aria-label="Note">
+    <span class="quiet">Decide</span>
+    <button name="verdict" value="met">Evidence found</button>
+    <button name="verdict" value="partial">Partly found</button>
+    <button name="verdict" value="conflict">Conflict</button>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script type="module" src="{{ asset('review.js') }}"></script>
+<script type="module" src="{{ asset('finder.js') }}"></script>
 {% endblock %}

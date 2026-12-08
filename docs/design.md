@@ -81,6 +81,9 @@ readily/
     guides.py     Shelf (which Guides are on file, and whether a new file replaces one), Ledger, and the trace from a form question to a Guide page
     verify.py     QuoteVerifier: proves a quote is on its page. No model
     assess.py     Assessor: one requirement to one Finding
+    answers.py    Answer: one requirement with what the tool found and what she decided. The words for each verdict
+    leads.py      where to look by hand: the searches worth trying first for one row, built with no model
+    gaps.py       what her decisions ask of the policy owners: the gap list, its summary by policy, the warning about an older letter
     review.py     ComplianceReview: reuses decided findings when that is safe. assess_all: the one way many requirements are assessed
     decide.py     the DecisionModel interface and its uses: ClaimScorer, RankedRetriever, SecondLook, ConflictProbe
     tags.py       SentenceTagger and Guide sentence rating
@@ -99,15 +102,22 @@ readily/
     trial.py      Trial, Trials, run_trial: a set-up run over a whole form, kept in its own folder, and compared
     calibrate.py  rates accepted sentences against random ones and fits the decision model's cut-offs
 
-  web/            the pages. Thin routes; objects are wired once
-    app.py        the routes for reviews, policies and export
-    guides.py     the routes for Guides, letters and obligations
-    commitments.py  the routes for one policy and for the search across all of them
+  web/            the pages. Each kind of page is a module of plain route functions; none keeps state of its own
+    app.py        create_app: puts the modules below together. Nothing in it is a page
+    services.py   what every route needs, made once: the store, the library, the shelf, the runs. A route asks for it as `at: At`
+    home.py       the home page, and the small addresses pages and the host ask: /healthz, /changes, /activity
+    reviews.py    a questionnaire or a Guide checked against the policies: the list, starting one, the rows, a decision, the export
+    guides.py     Guides, letters and obligations
+    policies.py   the policy library as a list, and adding to it
+    commitments.py  one policy sentence by sentence, and the search across all of them
+    documents.py  a page, a whole document, or its PDF
+    runs.py       Row, and Runs: reviews assessed in the background
+    readings.py   Readings: Guides read in the background
+    activity.py   work under way in one place, which every page learns about from one address
     remembered.py  a counted view, kept until the database changes
-    activity.py   work under way in one place: every review being assessed and Guide being read, for the tray on every page
     errors.py     the page for what is not there, and the last stop for a fault: logged once, shown as a reference
-    templates/    the pages
-    static/       one stylesheet and the logo
+    templates/    the pages. They hold no script of their own
+    static/       one stylesheet, the logo, and the scripts as modules: page.js (every page), tray.js (work under way), review.js, finder.js, home.js
 
 tests/            unit tests for all of the above, on fakes; they prove the rules, not the judgement
 docs/             the command line, measuring, design, the web pages in detail, deploying
@@ -158,7 +168,7 @@ Documents and requirements are identified by content hashes. "Has this changed?"
 uv run pytest
 ```
 
-198 tests pass; three of them run on the real files and are skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
+210 tests pass; three of them run on the real files and are skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
 
 The tests that matter most:
 

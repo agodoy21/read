@@ -18,6 +18,11 @@ _STOPWORDS = frozenset(
 )
 
 
+def search_words(text: str) -> list[str]:
+    """The words of a text that are worth searching for, in order, each once."""
+    return list(dict.fromkeys(w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 2 and w not in _STOPWORDS))
+
+
 class Retriever(Protocol):
     def search(self, query: str, limit: int) -> list[Passage]: ...
 
@@ -41,8 +46,7 @@ class KeywordRetriever:
         return [p for p in candidates if self.applies(p.document_id)][:limit]
 
     def match_expression(self, query: str) -> str:
-        words = dict.fromkeys(w for w in re.findall(r"[a-z0-9]+", query.lower()) if len(w) > 2 and w not in _STOPWORDS)
-        return " OR ".join(f'"{word}"' for word in list(words)[: self._max_terms])
+        return " OR ".join(f'"{word}"' for word in search_words(query)[: self._max_terms])
 
     def applies(self, document_id: str) -> bool:
         document = self._store.document(document_id)

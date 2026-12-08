@@ -7,14 +7,17 @@ from pathlib import Path
 from urllib.parse import unquote
 
 import pytest
-from conftest import tiny_pdf
+from conftest import no_key, tiny_pdf
 from fastapi.testclient import TestClient
 
 from readily.core.sources import QuestionnaireParser
 from readily.demo import FORM_ID, seed
 from readily.domain import Document
 from readily.infra.store import Store
-from readily.web.app import NO_KEY, NO_POLICIES, Runs, create_app, split_at
+from readily.web.app import create_app
+from readily.web.documents import split_at
+from readily.web.reviews import NO_POLICIES
+from readily.web.runs import Runs
 
 
 class FailingReview:
@@ -25,10 +28,6 @@ class FailingReview:
 
     def finding_for(self, requirement):
         raise RuntimeError("model down")
-
-
-def _no_key(document_id: str):
-    raise RuntimeError(NO_KEY)
 
 
 @pytest.fixture
@@ -110,7 +109,7 @@ def test_a_failed_row_is_shown_as_could_not_assess(client):
 
 def test_without_a_model_key_the_page_says_so(store, library, tmp_path):
     seed(store, library)
-    client = TestClient(create_app(store, data=tmp_path, review=_no_key), follow_redirects=False)
+    client = TestClient(create_app(store, data=tmp_path, review=no_key), follow_redirects=False)
     client.post(f"/reviews/{FORM_ID}/run")
     assert "No model key is set" in client.get(f"/reviews/{FORM_ID}").text
 
@@ -315,7 +314,8 @@ def test_a_page_is_never_shown_from_a_kept_copy_and_the_home_counts_follow_what_
     assert "cache-control" not in client.get("/static/style.css").headers  # the stylesheet is named by its date, so it may be kept
     home = client.get("/").text
     assert all(f'data-live="{part}"' in home for part in ("flow", "guides under way", "questionnaires under way", "guides on file", "obligations on file", "policies on file"))
-    assert "fetch('/changes')" in home and "if (event.persisted) location.reload()" in home
+    script = client.get("/static/page.js").text
+    assert 'src="/static/page.js?v=' in home and "fetch('/changes')" in script and "if (event.persisted) location.reload()" in script
 
     before = client.get("/changes").json()
     assert client.get("/changes").json() == before  # reading moves nothing
@@ -353,7 +353,9 @@ SENTENCE = "shall respond to a hospice referral from a Hospice Provider within t
 
 def test_a_decision_that_differs_from_the_tool_can_carry_her_own_evidence_proved_on_the_page(client, store):
     review = client.get(f"/reviews/{FORM_ID}?row=demo-q3").text
-    assert '<dialog id="evidence"' in review and "fetch('/policy-names')" in review and "All of this is optional." in review
+    assert '<dialog id="evidence"' in review and 'src="/static/review.js?v=' in review and "All of this is optional." in review
+    assert "fetch('/policy-names')" in client.get("/static/review.js").text
+    assert "<datalist" not in review and 'role="combobox"' in review  # the browser's own list narrows to the chosen policy and cannot be reopened
 
     url = f"/reviews/{FORM_ID}/rows/demo-q3/decision"
     client.post(
@@ -386,4 +388,57 @@ def test_the_dialog_can_name_a_policy_and_find_a_sentence(client):
     assert client.get("/policy-names").json() == {"names": ["EX.100 · Hospice Coverage", "EX.200 · Member Notices"]}
     found = client.get("/commitments/find?q=hospice referral twenty-four hours").json()["found"]
     assert found[0]["number"] == "EX.100" and found[0]["page"] == 1 and "twenty-four (24)" in found[0]["text"]
-    assert client.get("/commitments/find?q=").json() == {"found": []} and client.get("/commitments/find?q=zebra crossing").json() == {"found": []}
+    assert client.get("/commitments/find?q=").json() == {"found": [], "total": 0} and client.get("/commitments/find?q=zebra crossing").json()["found"] == []
+
+
+def test_no_page_carries_a_script_of_its_own(client):
+    """Every script is a module file, so each has its own names and a browser can keep it."""
+    for address in ("/", "/policies", "/guides", "/obligations", "/reviews", f"/reviews/{FORM_ID}", "/commitments"):
+        page = client.get(address).text
+        assert "<script>" not in page and 'type="module" src="/static/page.js?v=' in page and 'src="/static/tray.js?v=' in page
+
+
+def test_policies_added_from_the_page_are_capped_in_size_and_a_file_too_large_is_named(client, tmp_path, monkeypatch):
+    monkeypatch.setattr("readily.web.policies.LARGEST_UPLOAD", 1000)
+    added = client.post("/policies", files=[("files", ("huge.pdf", b"%PDF-" + b"0" * 2000, "application/pdf"))])
+    assert "skipped%20%28larger%20than" in added.headers["location"] and not (tmp_path / "policies" / "huge.pdf").exists()
+
+
+def test_a_commitment_opens_its_page_with_its_sentence_marked_though_the_page_breaks_the_line(client, store):
+    """A commitment is kept with its line breaks taken out; the page it came from still has them."""
+    store.save_document(Document("wrapped", "wrapped.pdf", ("A PCP shall provide oral or written\nanticipatory guidance to the parent(s)\nof a child Member. More follows.",)))
+    sentence = "A PCP shall provide oral or written anticipatory guidance to the parent(s) of a child Member."
+    page = client.get(f"/documents/wrapped/pages/1?quote={sentence}").text
+    assert '<mark id="quote">A PCP shall provide oral or written\nanticipatory guidance to the parent(s)\nof a child Member.</mark>' in page
+    assert "with the quote marked" in page and "No quote is marked" not in page
+    assert split_at("one two three", "two") == ("one ", "two", " three") and split_at("one two", "absent words here") == ("one two", "", "")
+
+    policy = client.get("/policies").text
+    document_id = re.search(r'href="/policies/([^"?#]+)"', policy).group(1)
+    for link in re.findall(r'href="(/documents/[^"]+/pages/\d+\?quote=[^"]+)" target="page"', client.get(f"/policies/{document_id}").text):
+        assert "<mark" in client.get(link.replace("&amp;", "&")).text  # every commitment of a real policy page opens marked
+
+
+def test_a_row_can_be_searched_for_by_hand_with_the_first_searches_made_out_and_decided_from_there(client, store):
+    review = client.get(f"/reviews/{FORM_ID}?row=demo-q3").text
+    assert 'id="find"' in review and '<dialog id="finder"' in review and 'src="/static/finder.js?v=' in review
+    assert review.count("data-lead ") >= 2 and "The whole question" in review  # the searches worth trying first are on the page
+    decide = review[review.index('class="finder-decide"') :]
+    assert f'action="/reviews/{FORM_ID}/rows/demo-q3/decision"' in review and all(f'value="{verdict}"' in decide for verdict in ("met", "partial", "conflict"))
+
+    client.post(f"/reviews/{FORM_ID}/rows/demo-q3/decision", data={"verdict": "met", "policy": "EX.100 · Hospice Coverage", "quote": SENTENCE})
+    assert store.decisions("demo-q3")[-1].evidence.page == 1  # what the finder sends is a decision like any other, proved on the page
+
+
+def test_the_sentence_search_narrows_by_kind_by_program_and_by_policy(client):
+    def find(**asked):
+        return client.get("/commitments/find", params={"q": "hospice referral notice member", **asked}).json()
+
+    everything = find(limit=50)
+    assert everything["total"] == len(everything["found"]) > 1
+    assert {"document_id", "number", "title", "page", "section", "text", "binds", "measured"} <= set(everything["found"][0])
+    assert {hit["binds"] for hit in find(kind="must", limit=50)["found"]} == {"must"}
+    assert all(hit["measured"] for hit in find(kind="measured", limit=50)["found"])
+    assert {hit["number"] for hit in find(policy="EX.200 · Member Notices", limit=50)["found"]} == {"EX.200"}
+    assert find(policy="ZZ.999") == {"found": [], "total": 0}  # a policy that is not in the library
+    assert len(find(limit=1)["found"]) == 1 and find(limit=1)["total"] == everything["total"]  # the count is of everything found

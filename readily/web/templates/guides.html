@@ -40,10 +40,10 @@
 <section class="card pinned-rest">
   <div class="table" data-list>
     {% for guide, pages, numbers, newer in rows %}
-    <a class="table-row guide-row" href="/guides/{{ guide.document_id }}" data-guide="{{ guide.document_id }}"
+    <a class="table-row guide-row" href="/guides/{{ guide.document_id }}" data-task="reading:{{ guide.document_id }}"
        data-text="{{ (guide.title ~ ' ' ~ guide.edition ~ ' ' ~ guide.short_name)|lower }}">
       <span><b>{{ guide.title }}</b>{% if newer %} <span class="state">Replaced by {{ newer.edition }}</span>{% endif %}
-        <span class="meta" data-status role="status"></span></span>
+        <span class="meta" data-task-says role="status"></span></span>
       <span class="meta">{{ guide.edition }}</span>
       <span class="meta">{{ pages }}</span>
       {% if numbers %}
@@ -59,24 +59,6 @@
     <p class="empty" id="none" hidden>No guide matches that filter.</p>
   </div>
 </section>
-<script>
-  // A Guide being read says so here too, and counts as it goes. One question covers the whole list,
-  // and it is asked again only while something is being read. When a reading ends, the list is loaded again.
-  const rows = new Map([...document.querySelectorAll('[data-guide]')].map((row) => [row.dataset.guide, row]));
-  const look = async (before) => {
-    const reading = await (await fetch('/readings')).json();
-    if (before.some((id) => !(id in reading))) return location.reload();
-    for (const [id, [done, total]] of Object.entries(reading)) {
-      const row = rows.get(id);
-      if (!row) continue;
-      row.querySelector('[data-status]').textContent = `Reading now · ${done} of ${total} passages`;
-      row.classList.add('reading');
-      row.style.setProperty('--read', `${total ? 100 * done / total : 0}%`);
-    }
-    if (Object.keys(reading).length) setTimeout(() => look(Object.keys(reading)), 1500);
-  };
-  if (rows.size) look([]);
-</script>
 {% if replaced %}<p class="meta"><a href="/guides">Hide replaced editions</a></p>
 {% elif hidden %}<p class="meta">{{ hidden }} replaced {{ 'edition is' if hidden == 1 else 'editions are' }} kept and not listed. <a href="?replaced=1">Show</a></p>{% endif %}
 {% endblock %}

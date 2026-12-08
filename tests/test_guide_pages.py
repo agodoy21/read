@@ -1,62 +1,21 @@
 """The Guide pages, driven with small real PDFs and a reader that needs no model."""
 
 import time
-from urllib.parse import unquote
 
 import pytest
-from conftest import tiny_pdf
+from conftest import RecordingReview, SentenceReader, guide_pdf, read, tiny_pdf, upload
 from fastapi.testclient import TestClient
 
 from readily.core.guides import Shelf
 from readily.core.ingest import Sectioner
 from readily.core.model import ModelError
-from readily.core.sources import DraftSection, Extraction, GuideExtractor, SectionResult, obliging
+from readily.core.sources import DraftSection, Extraction, GuideExtractor, SectionResult
 from readily.core.verify import QuoteVerifier
 from readily.demo import FORM_ID, seed
 from readily.domain import Citation, Document, Requirement
 from readily.infra.store import Store
 from readily.web.app import create_app
 from readily.web.remembered import Remembered
-
-STEPS = " ".join(f"The MCP must complete step {n} within {n} days." for n in range(1, 9))
-BODY = (
-    f"II. ENROLMENT\n(Updated January 2025)\nThe MCP must assign a Lead Care Manager to every Member. {STEPS}\n"
-    "DHCS must publish the rates each year. The MCP shall keep a record of every referral.\n"
-    "III. HISTORY\nThe programme began in 2022 and has grown since then in every county of the state."
-)
-
-
-def guide_pdf(edition: str = "January 2025", extra: str = "") -> bytes:
-    return tiny_pdf(f"CALAIM ENHANCED CARE MANAGEMENT POLICY GUIDE\nUpdated {edition}", BODY + extra)
-
-
-class SentenceReader:
-    """Stands in for the model: every obliging sentence is one obligation, on whoever the sentence names."""
-
-    total = done = 0
-
-    def again(self, document: Document, earlier: Extraction) -> Extraction:
-        return self.requirements(document)
-
-    def requirements(self, document: Document) -> Extraction:
-        sections = []
-        for index, passage in enumerate(Sectioner().passages(document)):
-            found = tuple(
-                Requirement(f"{document.id[:8]}-{index}-{n}", sentence, "DHCS" if sentence.startswith("DHCS") else "plan", Citation(document.id, passage.page, sentence), label=f"p{passage.page}·{n}")
-                for n, sentence in enumerate(obliging(passage.text), start=1)
-            )
-            sections.append(SectionResult(passage.section, passage.page, "(Updated" in passage.text, found, None if found else "background only"))
-        return Extraction(tuple(sections))
-
-
-class RecordingReview:
-    """Notes which rows it was asked to assess. It finds nothing."""
-
-    def __init__(self):
-        self.asked = []
-
-    def finding_for(self, requirement):
-        self.asked.append(requirement.label)
 
 
 @pytest.fixture
@@ -70,21 +29,6 @@ def client(store, library, tmp_path, review) -> TestClient:
     return TestClient(create_app(store, data=tmp_path, review=lambda document_id: review, reader=SentenceReader), follow_redirects=False)
 
 
-def upload(client: TestClient, name: str, body: bytes) -> str:
-    return unquote(client.post("/guides", files={"file": (name, body, "application/pdf")}).headers["location"])
-
-
-def read(client: TestClient, where: str) -> str:
-    """Press Read, wait for the reading, and return the Guide page."""
-    client.post(f"{where}/read")
-    for _ in range(100):
-        page = client.get(where).text
-        if "Every passage is accounted for" in page:
-            return page
-        time.sleep(0.02)
-    raise AssertionError("the guide was never read")
-
-
 def test_a_guide_is_added_unread_and_is_not_a_review(client, store, tmp_path):
     reviews = len(store.reviews())
     where = upload(client, "ecm.pdf", guide_pdf())
@@ -94,8 +38,8 @@ def test_a_guide_is_added_unread_and_is_not_a_review(client, store, tmp_path):
     assert "Not read yet" in page and "Nothing has been sent to a model yet" in page
     listed = client.get("/guides").text
     assert "not read yet" in listed and "1 loaded" in client.get("/").text
-    assert f'data-guide="{where.rsplit("/", 1)[1]}"' in listed and "fetch('/readings')" in listed  # the list asks once what is being read
-    assert client.get("/readings").json() == {}
+    assert f'data-task="reading:{where.rsplit("/", 1)[1]}"' in listed  # the row follows its reading through the tray's one feed
+    assert client.get("/activity").json() == {"tasks": []}
     read(client, where)
     assert len(store.reviews()) == reviews  # read into obligations, and still not under "Your reviews"
     assert upload(client, "ecm.pdf", guide_pdf()) == where  # the same bytes open the same Guide
@@ -226,7 +170,7 @@ def settled(client: TestClient, where: str) -> str:
     """Press Read, wait for the reading to end, and return the Guide page."""
     client.post(f"{where}/read")
     for _ in range(100):
-        if not client.get(f"{where}/reading").json()["running"]:
+        if all(task["state"] != "running" for task in client.get("/activity").json()["tasks"]):
             return client.get(where).text
         time.sleep(0.02)
     raise AssertionError("the reading never ended")
@@ -253,7 +197,7 @@ def test_passages_that_failed_are_shown_with_the_reason_and_read_again_alone(sto
     page = settled(client, where)
     assert model.asked == before + 1  # only the passage that failed was read again
     assert "3 hold none and say why" in page and "0 could not be read" in page and "Read it again" not in page
-    assert client.get(f"{where}/reading").json() == {"running": False, "done": 0, "total": 0}
+    assert [task["state"] for task in client.get("/activity").json()["tasks"]] == ["done"]  # read again, and this time all of it
 
 
 def test_the_guides_list_offers_a_filter_only_once_it_is_long_enough_to_need_one(client, store):

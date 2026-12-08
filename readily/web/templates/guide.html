@@ -18,26 +18,15 @@
 {% if stopped %}<p class="note warn">{{ stopped }}</p>{% endif %}
 
 {% if reading %}
-<section class="card working" data-progress="/guides/{{ guide.document_id }}/reading">
+<section class="card working" data-task="reading:{{ guide.document_id }}" data-task-running>
   <header class="card-head">
     <div>
       <h2>Reading {{ progress[1] }} {{ 'passage' if progress[1] == 1 else 'passages' }}</h2>
-      <p class="meta"><b data-done>{{ progress[0] }}</b> of {{ progress[1] }} read. Each is read for obligations, and every quote is checked against its page. You can leave this page; the reading carries on.</p>
+      <p class="meta"><b data-task-done>{{ progress[0] }}</b> of {{ progress[1] }} read. Each is read for obligations, and every quote is checked against its page. You can leave this page; the reading carries on.</p>
     </div>
   </header>
-  <div class="meter"><span data-bar style="width: {{ (100 * progress[0] / progress[1])|round(1) if progress[1] else 0 }}%"></span></div>
+  <div class="meter"><span style="width: var(--done, {{ (100 * progress[0] / progress[1])|round(1) if progress[1] else 0 }}%)"></span></div>
 </section>
-<script>
-  // The count moves as passages finish; the page is loaded again once, when the reading ends.
-  const card = document.querySelector('[data-progress]');
-  const look = async () => {
-    const state = await (await fetch(card.dataset.progress)).json();
-    card.querySelector('[data-done]').textContent = state.done;
-    card.querySelector('[data-bar]').style.width = `${state.total ? 100 * state.done / state.total : 0}%`;
-    if (state.running) setTimeout(look, 1500); else location.reload();
-  };
-  setTimeout(look, 1500);
-</script>
 {% endif %}
 
 {% if not read %}

@@ -2,14 +2,14 @@
 
 import time
 
+from conftest import RecordingReview, SentenceReader, guide_pdf, no_key, read, upload
 from fastapi.testclient import TestClient
-from test_api import _no_key
-from test_guide_pages import RecordingReview, SentenceReader, guide_pdf, read, upload
 
 from readily.demo import FORM_ID, seed
 from readily.web import activity
 from readily.web.activity import Activity
-from readily.web.app import NO_KEY, create_app
+from readily.web.app import create_app
+from readily.web.runs import NO_KEY
 
 
 def started(tasks: Activity, id: str = "review:form", **more):
@@ -87,7 +87,7 @@ def test_a_review_and_a_reading_say_how_they_went_at_one_address(store, library,
     client = TestClient(create_app(store, data=tmp_path, review=lambda document_id: RecordingReview(), reader=SentenceReader), follow_redirects=False)
     assert client.get("/activity").json() == {"tasks": []}
     page = client.get("/").text
-    assert '<aside id="activity"' in page and "fetch('/activity')" in page  # every page carries the tray, and the tray asks here
+    assert '<aside id="activity"' in page and "fetch('/activity')" in client.get("/static/tray.js").text  # every page carries the tray, and the tray asks here
 
     client.post(f"/reviews/{FORM_ID}/run")
     checked = waited(client, "done")
@@ -102,7 +102,7 @@ def test_a_review_and_a_reading_say_how_they_went_at_one_address(store, library,
 
 def test_work_that_cannot_start_is_listed_as_failed_with_the_reason(store, library, tmp_path):
     seed(store, library)
-    client = TestClient(create_app(store, data=tmp_path, review=_no_key), follow_redirects=False)
+    client = TestClient(create_app(store, data=tmp_path, review=no_key), follow_redirects=False)
     client.post(f"/reviews/{FORM_ID}/run")
     failed = waited(client, "failed")
     assert failed["note"] == NO_KEY and failed["doing"] == "Checking"

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -168,9 +168,10 @@ class Store:
         rows = self._db.execute(f"SELECT {self._COMMITMENT} FROM commitments WHERE document_id = ? ORDER BY rowid", (document_id,))
         return [_commitment(row) for row in rows]
 
-    def search_commitments(self, match: str, limit: int) -> list[Commitment]:
-        """Best-matching sentences first, for a full-text `match` expression."""
-        rows = self._db.execute(f"SELECT {self._COMMITMENT} FROM commitments WHERE commitments MATCH ? ORDER BY bm25(commitments) LIMIT ?", (match, limit))
+    def search_commitments(self, match: str, limit: int, within: Collection[str] = ()) -> list[Commitment]:
+        """Best-matching sentences first, for a full-text `match` expression. `within` keeps the search to those documents."""
+        only = f" AND document_id IN ({', '.join('?' * len(within))})" if within else ""
+        rows = self._db.execute(f"SELECT {self._COMMITMENT} FROM commitments WHERE commitments MATCH ?{only} ORDER BY bm25(commitments) LIMIT ?", (match, *within, limit))
         return [_commitment(row) for row in rows]
 
     def clear_commitments(self) -> None:
@@ -212,10 +213,6 @@ class Store:
         """Her decision in force for every decided requirement, in one query. A later decision replaces an earlier one."""
         rows = self._db.execute("SELECT requirement_id, json_extract(body, '$.verdict') FROM decisions ORDER BY id")
         return {identity: Verdict(verdict) for identity, verdict in rows}
-
-    def read_into_requirements(self) -> set[str]:
-        """The ids of the documents that have been read into requirements: forms and Guides alike."""
-        return {document_id for (document_id,) in self._db.execute("SELECT document_id FROM extractions")}
 
     def findings(self) -> list[Finding]:
         """Every stored finding."""
