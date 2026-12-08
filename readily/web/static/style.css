@@ -1,5 +1,6 @@
 /* One stylesheet for three screens, in Readily's own design language:
-   square corners, hairline borders, no shadows, a light serif for headings,
+   square corners, hairline borders, no soft shadows (depth, where it is wanted, is one hard edge),
+   a light serif for headings,
    and the readily.ai palette. Tokens first, then layout, then parts. */
 
 :root {
@@ -346,16 +347,25 @@ input[type="search"] { width: min(320px, 100%); }
 
 /* Home: how the work fits together. Four stations and three arrows, read like a sentence. The policies are
    the one filled station, because both roads end there. */
-.flow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1.15fr) auto minmax(0, 1fr); margin-bottom: 10px; }
+.flow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1.15fr) auto minmax(0, 1fr); margin-bottom: 16px; padding-right: 4px; }
 .station { position: relative; display: grid; align-content: start; gap: 2px; padding: 16px 16px 20px; color: var(--ink); text-decoration: none;
   background: var(--cloud); border: 1px solid var(--line); transition: border-color var(--ease), background var(--ease); }
 .station:hover { color: var(--ink); border-color: var(--obsidian); }
+/* The four stations stand a little off the page, the way a printed block does: one hard edge down and to the right,
+   never a soft shadow. A station lifts under the pointer and goes down when pressed. */
+.station { border-color: var(--obsidian); box-shadow: 4px 4px 0 var(--stone); transition: transform var(--ease), box-shadow var(--ease), border-color var(--ease); }
+.station:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--stone); }
+.station:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--stone); transition-duration: 0.08s; }
+.station.proof { box-shadow: 4px 4px 0 var(--obsidian); }
+.station.proof:hover { box-shadow: 6px 6px 0 var(--obsidian); }
+.station.proof:active { box-shadow: 1px 1px 0 var(--obsidian); }
+@media (prefers-reduced-motion: reduce) { .station, .station:hover, .station:active { transform: none; transition: none; } }
 .station .role { font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .station .count { margin-top: 12px; font: 300 2.7rem/1 var(--serif); letter-spacing: -0.02em; }
 .station .what { font-size: 0.98rem; }
 .station .fine { margin-top: 10px; font-size: 0.8rem; line-height: 1.5; color: var(--muted); }
 .station .line { position: absolute; inset: auto 0 0 0; }
-.station.proof { background: var(--mint); border-color: var(--mint); }
+.station.proof { background: var(--mint); border-color: var(--obsidian); }
 .station.proof:hover { border-color: var(--obsidian); }
 .station.proof .role, .station.proof .fine { color: color-mix(in srgb, var(--obsidian) 68%, var(--mint)); }
 .link { display: grid; align-content: center; justify-items: center; gap: 7px; width: 4.75rem; padding: 0 7px; font-size: 0.7rem; line-height: 1.25; color: var(--muted); text-align: center; }
