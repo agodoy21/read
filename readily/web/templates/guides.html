@@ -15,11 +15,25 @@
 {% block crumbs %}<a href="/">reviews</a> / <b>guides</b>{% endblock %}
 {% block main %}
 {% if refused %}<p class="note warn" role="alert">{{ refused }}</p>{% endif %}
-<section class="card">
+<div class="pinned" data-pinned>
+<section class="card pinned-card">
+  {% if rows|length > 8 %}{# a handful needs no filter #}
+  <header class="card-head">
+    <div>
+      <h2>On file</h2>
+      <p class="meta"><span id="shown">{{ rows|length }}</span> of {{ rows|length }} shown</p>
+    </div>
+    <input type="search" name="filter" data-filters="a.guide-row" placeholder="Filter by title, edition or letter number" autocomplete="off">
+  </header>
+  {% endif %}
+  <div class="table-head guide-row"><span>Title</span><span>Edition</span><span>Pages</span><span><span data-tip="{{ tips.guide_plan }}">On the plan</span></span><span>Checked</span><span><span data-tip="{{ tips.guide_todo }}" class="end">To write or update</span></span></div>
+</section>
+</div>
+<section class="card pinned-rest">
   <div class="table">
-    <div class="table-head guide-row"><span>Title</span><span>Edition</span><span>Pages</span><span><span data-tip="{{ tips.guide_plan }}">On the plan</span></span><span>Checked</span><span><span data-tip="{{ tips.guide_todo }}" class="end">To write or update</span></span></div>
     {% for guide, document, numbers, newer in rows %}
-    <a class="table-row guide-row" href="/guides/{{ guide.document_id }}" data-reading="/guides/{{ guide.document_id }}/reading">
+    <a class="table-row guide-row" href="/guides/{{ guide.document_id }}" data-reading="/guides/{{ guide.document_id }}/reading"
+       data-text="{{ (guide.title ~ ' ' ~ guide.edition ~ ' ' ~ guide.short_name)|lower }}">
       <span><b>{{ guide.title }}</b>{% if newer %} <span class="state">Replaced by {{ newer.edition }}</span>{% endif %}
         <span class="meta" data-status role="status"></span></span>
       <span class="meta">{{ guide.edition }}</span>
@@ -34,6 +48,7 @@
     {% else %}
     <p class="empty">No guides yet. Add a DHCS Policy Guide or an All Plan Letter with the button above.</p>
     {% endfor %}
+    <p class="empty" id="none" hidden>No guide matches that filter.</p>
   </div>
 </section>
 <script>

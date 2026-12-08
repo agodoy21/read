@@ -46,34 +46,55 @@
     // A button that starts work says so while the request travels, in the words its form gives it.
     document.querySelectorAll('form[data-working]').forEach((form) =>
       form.addEventListener('submit', () => { form.querySelector('button').dataset.sending = form.dataset.working; }));
-    // On a long page, two quiet buttons lead to its top and its foot. Each shows only while there is somewhere to go.
-    const jump = document.querySelector('.jump'), page = document.documentElement;
-    if (page.scrollHeight > 2.5 * innerHeight) {
-      const [up, down] = jump.querySelectorAll('button');
-      const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
-      const place = () => {
-        up.classList.toggle('off', scrollY < innerHeight / 2);
-        down.classList.toggle('off', scrollY + innerHeight > page.scrollHeight - innerHeight / 2);
-      };
-      up.addEventListener('click', () => scrollTo({ top: 0, behavior }));
-      down.addEventListener('click', () => scrollTo({ top: page.scrollHeight, behavior }));
-      addEventListener('scroll', place, { passive: true });
-      new ResizeObserver(place).observe(document.body);  // a filter can shorten the page under her
-      jump.hidden = false;
-    }
+    // Help with moving through a page is offered only when the page and the window call for it.
+    // Both are asked again on every scroll, every resize and every change in the page's length, since a filter can shorten it.
+    const page = document.documentElement;
+    const runs = (screens) => page.scrollHeight > screens * innerHeight;  // is the page this many windows long?
+    const watch = (settle) => {
+      addEventListener('scroll', settle, { passive: true });
+      addEventListener('resize', settle);
+      new ResizeObserver(settle).observe(document.body);
+      settle();
+    };
+
+    // Two quiet buttons lead to a long page's top and its foot. Each shows only while there is somewhere to go.
+    const jump = document.querySelector('.jump'), [up, down] = jump.querySelectorAll('button');
+    const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    up.addEventListener('click', () => scrollTo({ top: 0, behavior }));
+    down.addEventListener('click', () => scrollTo({ top: page.scrollHeight, behavior }));
+    watch(() => {
+      jump.hidden = !runs(2.5);
+      up.classList.toggle('off', scrollY < innerHeight / 2);
+      down.classList.toggle('off', scrollY + innerHeight > page.scrollHeight - innerHeight / 2);
+    });
+
     // A long list keeps its controls in reach: once the page scrolls past them they pin to the top, drawn smaller.
+    // They pin only where it helps: the list runs to two windows or more, and the window has room to spare for a bar.
     // The room they give up is handed back as a margin, so the list under them does not jump.
     document.querySelectorAll('[data-pinned]').forEach((bar) => {
       const start = document.createElement('div');
       bar.before(start);
-      new IntersectionObserver(([edge]) => {
-        const past = !edge.isIntersecting && edge.boundingClientRect.top < 0;
-        if (past === bar.classList.contains('stuck')) return;
+      watch(() => {
+        const room = innerWidth >= 720 && innerHeight >= 520;
+        const pin = room && runs(2) && start.getBoundingClientRect().top < 0;
+        if (pin === bar.classList.contains('stuck')) return;
         const before = bar.offsetHeight;
-        bar.classList.toggle('stuck', past);
-        bar.style.setProperty('--given-up', past ? `${before - bar.offsetHeight}px` : '0px');
-      }).observe(start);
+        bar.classList.toggle('stuck', pin);
+        bar.style.setProperty('--given-up', pin ? `${before - bar.offsetHeight}px` : '0px');
+      });
     });
+
+    // A list already on the page is filtered as she types. Nothing is fetched.
+    document.querySelectorAll('input[data-filters]').forEach((box) => {
+      const rows = [...document.querySelectorAll(box.dataset.filters)];
+      box.addEventListener('input', () => {
+        const wanted = box.value.trim().toLowerCase();
+        const hits = rows.filter((row) => !(row.hidden = !row.dataset.text.includes(wanted))).length;
+        document.getElementById('shown').textContent = hits;
+        document.getElementById('none').hidden = hits > 0 || rows.length === 0;
+      });
+    });
+
     // A card that leads somewhere can be clicked anywhere outside its own buttons and links.
     document.querySelectorAll('[data-href]').forEach((card) =>
       card.addEventListener('click', (event) => {

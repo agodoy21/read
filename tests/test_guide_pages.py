@@ -249,3 +249,15 @@ def test_passages_that_failed_are_shown_with_the_reason_and_read_again_alone(sto
     assert model.asked == before + 1  # only the passage that failed was read again
     assert "3 hold none and say why" in page and "0 could not be read" in page and "Read it again" not in page
     assert client.get(f"{where}/reading").json() == {"running": False, "done": 0, "total": 0}
+
+
+def test_the_guides_list_offers_a_filter_only_once_it_is_long_enough_to_need_one(client, store):
+    upload(client, "ecm.pdf", guide_pdf())
+    few = client.get("/guides").text
+    assert "data-pinned" in few and "Filter by title" not in few
+    for number in range(1, 10):
+        letter = Document(f"apl-{number}", f"apl-{number}.pdf", (f"ALL PLAN LETTER 25-{number:03d}\nSUBJECT: TOPIC {number}\nPURPOSE", "The MCP must act."))
+        Shelf(store).add(letter)
+    many = client.get("/guides").text
+    assert "Filter by title" in many and "10 of 10 shown" in " ".join(many.split()).replace("<span id=\"shown\">10</span>", "10")
+    assert 'data-text="apl 25-003: topic 3' in many

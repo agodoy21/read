@@ -29,7 +29,7 @@
       <h2>Library</h2>
       <p class="meta"><span id="shown">{{ policies|length }}</span> of {{ policies|length }} shown</p>
     </div>
-    <input type="search" id="filter" name="filter" placeholder="Filter by number or title" autocomplete="off">
+    <input type="search" name="filter" data-filters="a.policy-row" placeholder="Filter by number or title" autocomplete="off">
   </header>
   <div class="table-head policy-row"><span>Number</span><span>Title</span><span>Revised</span><span>Applies to</span><span>Pages</span></div>
 </section>
@@ -54,14 +54,4 @@
   </div>
 </section>
 
-<script>
-  // Filter as she types. The list is already on the page, so nothing is fetched.
-  const box = document.getElementById('filter'), rows = [...document.querySelectorAll('a.policy-row')];
-  box.addEventListener('input', () => {
-    const wanted = box.value.trim().toLowerCase();
-    const hits = rows.filter((row) => !(row.hidden = !row.dataset.text.includes(wanted))).length;
-    document.getElementById('shown').textContent = hits;
-    document.getElementById('none').hidden = hits > 0 || rows.length === 0;
-  });
-</script>
 {% endblock %}
