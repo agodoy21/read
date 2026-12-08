@@ -5,7 +5,7 @@
 {% block icon %}{{ icon('export') }}{% endblock %}
 {% block heading %}Export{% endblock %}
 {% block sub %}{{ total }} rows · {{ decided }} decided · {{ gaps }} decided as gaps{% endblock %}
-{% block crumbs %}<a href="/">reviews</a> / <a href="/reviews/{{ document.id }}">{{ document.name }}</a> / <b>export</b>{% endblock %}
+{% block crumbs %}<a href="/">readiness</a> / <a href="/reviews/{{ document.id }}">{{ document.name }}</a> / <b>export</b>{% endblock %}
 {% block main %}
 {% if decided < total %}
 <p class="note warn">{{ total - decided }} {{ 'row is' if total - decided == 1 else 'rows are' }} undecided. Undecided rows are listed as undecided, never as answers.</p>

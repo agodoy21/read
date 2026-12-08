@@ -8,7 +8,7 @@
 {% block actions %}
   {% if has_file %}<a class="button" href="/documents/{{ document.id }}/file" target="_blank">Open the PDF</a>{% endif %}
 {% endblock %}
-{% block crumbs %}<a href="/">reviews</a> / <a href="/policies">policies</a> / <b>{{ document.policy.number }}</b>{% endblock %}
+{% block crumbs %}<a href="/">readiness</a> / <a href="/policies">policies</a> / <b>{{ document.policy.number }}</b>{% endblock %}
 {% block main %}
 {% if not current %}
 <p class="note warn">This is an older revision. It is kept so past citations still open, and it is not searched.</p>

@@ -45,6 +45,7 @@ def test_home_lists_the_library_and_the_review(client):
     page = client.get("/").text
     assert "2 loaded · 2 apply to Medi-Cal" in words(page)
     assert "<title>Readily · Every answer, proven on the page</title>" in page
+    assert "<h1>Readiness</h1>" in page and '<a href="/">readiness</a>' in client.get("/policies").text  # the page is named for the whole job
     assert "Demo hospice form (APL 99-001)" in page and "5 rows · 0 decided" in words(page)
     assert 'data-href="/policies"' in page and 'data-href="/guides"' in page  # each card leads to its list
     said = words(page)  # the picture of how the work fits together, with the real counts

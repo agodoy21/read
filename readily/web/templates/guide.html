@@ -12,7 +12,7 @@
   {% endif %}
   <a class="button" href="/documents/{{ guide.document_id }}/file" target="_blank">Open the PDF</a>
 {% endblock %}
-{% block crumbs %}<a href="/">reviews</a> / <a href="/guides">guides</a> / <b>{{ guide.short_name }}</b>{% endblock %}
+{% block crumbs %}<a href="/">readiness</a> / <a href="/guides">guides</a> / <b>{{ guide.short_name }}</b>{% endblock %}
 {% block main %}
 {% if newer %}<p class="note warn">This edition was replaced by <a href="/guides/{{ newer.document_id }}">{{ newer.edition }}</a>. It is kept so past citations still open.</p>{% endif %}
 {% if stopped %}<p class="note warn">{{ stopped }}</p>{% endif %}

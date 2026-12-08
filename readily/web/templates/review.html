@@ -13,7 +13,7 @@
   {% endif %}
   <a class="button" href="/reviews/{{ document.id }}/export">{{ icon('export') }} Export</a>
 {% endblock %}
-{% block crumbs %}<a href="/">reviews</a> / {% if guide %}<a href="/guides">guides</a> / <a href="/guides/{{ document.id }}">{{ guide.short_name }}</a> / <b>check against policies</b>{% else %}<b>{{ document.name }}</b>{% endif %}{% endblock %}
+{% block crumbs %}<a href="/">readiness</a> / {% if guide %}<a href="/guides">guides</a> / <a href="/guides/{{ document.id }}">{{ guide.short_name }}</a> / <b>check against policies</b>{% else %}<b>{{ document.name }}</b>{% endif %}{% endblock %}
 {% block main %}
 {% if notice %}<p class="note warn">{{ notice }}</p>{% endif %}
 {% if blocked %}<p class="note warn">{{ blocked }}</p>{% endif %}
