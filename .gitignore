@@ -1,0 +1,18 @@
+# Sample documents and anything derived from them
+data/
+
+# Secrets and local settings
+.env
+
+# Local database
+*.sqlite
+*.sqlite-*
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# macOS
+.DS_Store
