@@ -1,3 +1,4 @@
+{% from "icons.html" import icon as line_icon %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -25,6 +26,10 @@
     <nav class="crumbs">{% block crumbs %}{% endblock %}</nav>
     <main>{% block main %}{% endblock %}</main>
   </div>
+  <nav class="jump" aria-label="Move through the page" hidden>
+    <button type="button" class="end" aria-label="Back to top" data-tip="Back to top">{{ line_icon('up') }}</button>
+    <button type="button" class="end" aria-label="Go to the bottom" data-tip="Go to the bottom">{{ line_icon('down') }}</button>
+  </nav>
   <script>
     // A chosen or dropped file is sent straight away: no second click.
     // The control that took it says so until the next page arrives, since reading a long PDF takes a few seconds.
@@ -41,6 +46,34 @@
     // A button that starts work says so while the request travels, in the words its form gives it.
     document.querySelectorAll('form[data-working]').forEach((form) =>
       form.addEventListener('submit', () => { form.querySelector('button').dataset.sending = form.dataset.working; }));
+    // On a long page, two quiet buttons lead to its top and its foot. Each shows only while there is somewhere to go.
+    const jump = document.querySelector('.jump'), page = document.documentElement;
+    if (page.scrollHeight > 2.5 * innerHeight) {
+      const [up, down] = jump.querySelectorAll('button');
+      const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+      const place = () => {
+        up.classList.toggle('off', scrollY < innerHeight / 2);
+        down.classList.toggle('off', scrollY + innerHeight > page.scrollHeight - innerHeight / 2);
+      };
+      up.addEventListener('click', () => scrollTo({ top: 0, behavior }));
+      down.addEventListener('click', () => scrollTo({ top: page.scrollHeight, behavior }));
+      addEventListener('scroll', place, { passive: true });
+      new ResizeObserver(place).observe(document.body);  // a filter can shorten the page under her
+      jump.hidden = false;
+    }
+    // A long list keeps its controls in reach: once the page scrolls past them they pin to the top, drawn smaller.
+    // The room they give up is handed back as a margin, so the list under them does not jump.
+    document.querySelectorAll('[data-pinned]').forEach((bar) => {
+      const start = document.createElement('div');
+      bar.before(start);
+      new IntersectionObserver(([edge]) => {
+        const past = !edge.isIntersecting && edge.boundingClientRect.top < 0;
+        if (past === bar.classList.contains('stuck')) return;
+        const before = bar.offsetHeight;
+        bar.classList.toggle('stuck', past);
+        bar.style.setProperty('--given-up', past ? `${before - bar.offsetHeight}px` : '0px');
+      }).observe(start);
+    });
     // A card that leads somewhere can be clicked anywhere outside its own buttons and links.
     document.querySelectorAll('[data-href]').forEach((card) =>
       card.addEventListener('click', (event) => {

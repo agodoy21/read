@@ -16,13 +16,14 @@
 {% block main %}
 {% if note %}<p class="note">{{ note }}</p>{% endif %}
 
+<div class="pinned" data-pinned>
 <nav class="chips">
   {% for key, name, count in chips %}
   <a class="chip {{ 'on' if key == program }}" href="?program={{ key }}"{% if key == 'medi-cal' %} data-tip="{{ tips.medi_cal }}"{% elif key == 'other' %} data-tip="{{ tips.program_other }}"{% endif %}>{{ name }} <b>{{ count }}</b></a>
   {% endfor %}
 </nav>
 
-<section class="card">
+<section class="card pinned-card">
   <header class="card-head">
     <div>
       <h2>Library</h2>
@@ -30,8 +31,11 @@
     </div>
     <input type="search" id="filter" name="filter" placeholder="Filter by number or title" autocomplete="off">
   </header>
+  <div class="table-head policy-row"><span>Number</span><span>Title</span><span>Revised</span><span>Applies to</span><span>Pages</span></div>
+</section>
+</div>
+<section class="card pinned-rest">
   <div class="table">
-    <div class="table-head policy-row"><span>Number</span><span>Title</span><span>Revised</span><span>Applies to</span><span>Pages</span></div>
     {% for p in policies %}
     <a class="table-row policy-row" href="/policies/{{ p.id }}" data-text="{{ (p.policy.number ~ ' ' ~ p.policy.title)|lower }}">
       <b>{{ p.policy.number }}</b>

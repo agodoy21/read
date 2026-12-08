@@ -246,3 +246,27 @@ input[type="search"] { width: min(320px, 100%); }
 [data-tip].end:hover::after, [data-tip].end:focus-visible::after { left: auto; right: 0; }
 @keyframes tip { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { [data-tip]::after { animation-duration: 0s; } }
+
+/* On a long page: two quiet buttons to its top and its foot. Each fades out when there is nowhere to go. */
+.jump { position: fixed; right: 24px; bottom: 24px; z-index: 4; display: grid; gap: 6px; }
+.jump[hidden] { display: none; }
+.jump button { width: 40px; padding: 0; justify-content: center; transition: opacity var(--ease), background var(--ease), border-color var(--ease), color var(--ease); }
+.jump button:hover { color: var(--cloud); background: var(--obsidian); border-color: var(--obsidian); }
+.jump button.off { opacity: 0; pointer-events: none; }
+.jump svg { width: 18px; height: 18px; }
+
+/* A long list keeps its controls in reach. At rest they look as they always did; once the page scrolls
+   past them they pin to the top as one row over the column heads, and settle in with a short slide. */
+.pinned { position: sticky; top: 0; z-index: 3; background: var(--cloud); }
+.pinned-card { margin-bottom: 0; border-bottom: 0; }
+.pinned-rest { border-top: 0; }
+.pinned.stuck { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(180px, 320px); align-items: center; gap: 10px 16px;
+  padding-top: 12px; margin-bottom: var(--given-up, 0px); animation: settle 0.3s cubic-bezier(0.5, 0, 0.5, 1); }
+.stuck .pinned-card, .stuck .card-head { display: contents; }
+.stuck .chips { margin: 0; }
+.stuck h2 { display: none; }
+.stuck input[type="search"] { width: 100%; }
+.stuck .table-head { grid-column: 1 / -1; border: 1px solid var(--line); border-bottom-color: var(--obsidian); }
+.stuck [data-tip]:hover::after, .stuck [data-tip]:focus-visible::after { top: calc(100% + 8px); bottom: auto; }  /* nothing is above a pinned bar */
+@keyframes settle { from { opacity: 0; transform: translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) { .pinned.stuck { animation: none; } }
