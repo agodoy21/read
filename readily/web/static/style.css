@@ -78,7 +78,21 @@ kbd { padding: 0 5px; font: 600 11px ui-monospace, Menlo, monospace; border: 1px
 .drop-icon { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 8px; background: var(--cloud); border: 1px solid var(--line); }
 .drop strong { font-size: 1.5rem; }
 .drop .button { margin-top: 12px; }
-.sending { opacity: 0.55; pointer-events: none; }
+
+/* Uploading: the control that took the file says so until the next page arrives. */
+[data-sending] { position: relative; overflow: hidden; pointer-events: none; }
+[data-sending]::after { content: ""; position: absolute; left: 0; bottom: 0; width: 38%; height: 2px; background: var(--obsidian);
+  animation: travel 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite; }
+@keyframes travel { from { transform: translateX(-100%); } to { transform: translateX(265%); } }
+@media (prefers-reduced-motion: reduce) { [data-sending]::after { width: 100%; animation: none; } }
+.button[data-sending] { color: transparent; background: var(--wash); border-color: var(--stone); transition: none; }  /* the old words go at once */
+.button[data-sending]::before { content: "Uploading…"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink); }
+.busy { display: none; }
+.drop[data-sending] { align-content: center; background: var(--cloud); border-style: solid; border-color: var(--obsidian); }
+.drop[data-sending]::after { height: 3px; }
+.drop[data-sending] > :not(.busy, .drop-icon) { display: none; }
+.drop[data-sending] .drop-icon { background: var(--mint); border-color: var(--mint); }
+.drop[data-sending] .busy { display: grid; justify-items: center; gap: 6px; }
 .pills { display: flex; gap: 6px; margin-top: 14px; }
 .pill { padding: 3px 10px; font-size: 0.72rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); background: var(--cloud); border: 1px solid var(--line); }
 
