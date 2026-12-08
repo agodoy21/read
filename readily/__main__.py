@@ -1,0 +1,108 @@
+"""Command line for the parts that need no model.
+
+    uv run python -m readily load data/policies
+    uv run python -m readily search "hospice election within 24 hours"
+    uv run python -m readily form "data/forms/Regulatory Questionnaire.pdf"
+
+And the one that does (needs ANTHROPIC_API_KEY in .env):
+
+    uv run python -m readily check "data/forms/Regulatory Questionnaire.pdf" --only Q1,Q2,Q3
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+from collections import Counter
+from pathlib import Path
+
+from readily.assess import Assessor
+from readily.ingest import PdfLoader, Sectioner
+from readily.library import Library
+from readily.model import ClaudeModel
+from readily.review import ComplianceReview
+from readily.search import Glossary, KeywordRetriever
+from readily.sources import QuestionnaireParser
+from readily.store import Store
+from readily.verify import QuoteVerifier
+
+POLICY_SECTIONS = ("PURPOSE", "POLICY", "PROCEDURE")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="readily")
+    parser.add_argument("--db", default="readily.sqlite", help="database file")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("load", help="add a folder of policies to the library").add_argument("folder", type=Path)
+    commands.add_parser("search", help="search current policies").add_argument("query")
+    commands.add_parser("form", help="list the questions in a Submission Review Form").add_argument("pdf", type=Path)
+    check_command = commands.add_parser("check", help="answer a form's questions from the policies (uses the model)")
+    check_command.add_argument("pdf", type=Path)
+    check_command.add_argument("--only", help="comma-separated question labels, such as Q10,Q31")
+    args = parser.parse_args()
+
+    store = Store(args.db)
+    if args.command == "load":
+        load(args.folder, Library(store, Sectioner(keep=POLICY_SECTIONS)))
+    elif args.command == "search":
+        for passage in KeywordRetriever(store).search(args.query, limit=5):
+            policy = store.document(passage.document_id).policy
+            print(f"\n{policy.number} p{passage.page} [{passage.section}] {policy.title}\n  {passage.text[:300]!r}")
+    elif args.command == "form":
+        for requirement in QuestionnaireParser().requirements(PdfLoader().load(args.pdf)).requirements:
+            print(f"{requirement.label:>4}  p{requirement.source.page:<2}  {requirement.text[:110]}")
+    elif args.command == "check":
+        check(args.pdf, set(args.only.split(",")) if args.only else None, store)
+
+
+def check(pdf: Path, only: set[str] | None, store: Store) -> None:
+    load_env_file(Path(".env"))
+    form = PdfLoader().load(pdf)
+    store.save_document(form)
+    library = Library(store, Sectioner(keep=POLICY_SECTIONS))
+    assessor = Assessor(KeywordRetriever(store), ClaudeModel(), QuoteVerifier(store.document), Glossary(store))
+    review = ComplianceReview(QuestionnaireParser(), assessor, store, library)
+    for requirement, finding in review.run(form, only):
+        print(f"\n{requirement.label}  {finding.verdict.value.upper()}  {requirement.text[:120]}")
+        for claim in finding.claims:
+            if claim.evidence:
+                policy = store.document(claim.evidence.document_id).policy
+                quote = " ".join(claim.evidence.quote.split())
+                print(f"   + {claim.text}\n       {policy.number} p{claim.evidence.page}: \"{quote[:200]}\"")
+            else:
+                print(f"   - {claim.text}\n       no evidence")
+            if claim.conflict:
+                policy = store.document(claim.conflict.document_id).policy
+                quote = " ".join(claim.conflict.quote.split())
+                print(f"       ! conflict, {policy.number} p{claim.conflict.page}: \"{quote[:200]}\"")
+        for question in finding.term_questions:
+            print(f"   ? {question}")
+
+
+def load_env_file(path: Path) -> None:
+    """Read KEY=value lines into the environment, without overriding what is already set."""
+    if path.exists():
+        for line in path.read_text().splitlines():
+            key, separator, value = line.partition("=")
+            if separator and not key.startswith("#"):
+                os.environ.setdefault(key.strip(), value.strip())
+
+
+def load(folder: Path, library: Library) -> None:
+    loader, outcomes, skipped = PdfLoader(), Counter(), []
+    for path in sorted(folder.rglob("*.pdf")):
+        document = loader.load(path)
+        if document.policy is None:
+            skipped.append(path.name)
+        else:
+            outcomes[library.add(document)] += 1
+    current = library.current()
+    print(", ".join(f"{count} {outcome}" for outcome, count in outcomes.items()) or "nothing added")
+    print(f"{len(current)} current policies; {sum('Medi-Cal' in p.policy.programs for p in current)} apply to Medi-Cal; "
+          f"{sum(not p.policy.programs for p in current)} do not state a program")
+    for name in skipped:
+        print(f"skipped, no policy header: {name}")
+
+
+if __name__ == "__main__":
+    main()

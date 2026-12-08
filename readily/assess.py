@@ -1,0 +1,109 @@
+"""Judge one requirement against the policies.
+
+Three steps. The model splits the requirement into claims. Each claim is searched for
+separately, so every claim gets its own best passages. The model then offers a quote for
+each claim; code checks the quotes and counts what survived. The model never names a verdict.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from readily import prompts
+from readily.domain import Citation, Claim, Finding, Passage, Requirement, Verdict
+from readily.model import LanguageModel
+from readily.search import Glossary, Retriever
+from readily.verify import QuoteVerifier
+
+NEAR_MISS_CHARS = 400
+
+
+@dataclass(frozen=True)
+class DraftClaims:
+    claims: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class DraftClaim:
+    claim: int  # the number of the claim this answers, counting from 1
+    evidence: Citation | None = None
+    conflict: Citation | None = None
+
+
+@dataclass(frozen=True)
+class Draft:
+    claims: tuple[DraftClaim, ...]
+    rationale: str = ""
+    term_questions: tuple[str, ...] = ()
+
+
+class Assessor:
+    def __init__(
+        self,
+        retriever: Retriever,
+        model: LanguageModel,
+        verifier: QuoteVerifier,
+        glossary: Glossary,
+        per_claim: int = 4,
+        max_passages: int = 16,
+    ):
+        self._retriever = retriever
+        self._model = model
+        self._verifier = verifier
+        self._glossary = glossary
+        self._per_claim = per_claim
+        self._max_passages = max_passages
+
+    def assess(self, requirement: Requirement) -> Finding:
+        texts = self._model.ask(prompts.split(requirement), DraftClaims).claims
+        if not texts:
+            raise ValueError(f"requirement {requirement.id}: the model returned no claims")
+
+        passages = self._passages_for([requirement.text, *texts])
+        draft = self._model.ask(prompts.assess(requirement, texts, passages), Draft)
+        # A claim the model did not answer is simply unproven: that can lower a verdict, never raise one.
+        answers = {answer.claim: answer for answer in draft.claims}
+        unanswered = DraftClaim(claim=0)
+        claims = tuple(
+            Claim(text, self._verifier.locate(answer.evidence), self._verifier.locate(answer.conflict))
+            for number, text in enumerate(texts, start=1)
+            for answer in [answers.get(number, unanswered)]
+        )
+        fully_proven = all(claim.evidence for claim in claims)
+        return Finding(
+            requirement_id=requirement.id,
+            verdict=settle(claims),
+            claims=claims,
+            rationale=draft.rationale,
+            near_misses=() if fully_proven else tuple(_cite(p) for p in passages[:3]),
+            term_questions=draft.term_questions,
+            produced_by=f"{self._model.name} / prompts {prompts.VERSION}",
+        )
+
+    def _passages_for(self, queries: Sequence[str]) -> list[Passage]:
+        """The best passages for each query, taken in turn so no query crowds out another."""
+        ranked = [self._retriever.search(self._glossary.expand(query), self._per_claim) for query in queries]
+        merged: dict[Passage, None] = {}
+        for rank in range(self._per_claim):
+            for results in ranked:
+                if rank < len(results):
+                    merged.setdefault(results[rank])
+        return list(merged)[: self._max_passages]
+
+
+def settle(claims: Sequence[Claim]) -> Verdict:
+    """The verdict is arithmetic on proven quotes, never an opinion.
+
+    A conflict counts only when it is a proven quote that contradicts one named claim.
+    """
+    if any(claim.conflict for claim in claims):
+        return Verdict.CONFLICT
+    proven = sum(1 for claim in claims if claim.evidence)
+    if proven == 0:
+        return Verdict.NOT_FOUND
+    return Verdict.MET if proven == len(claims) else Verdict.PARTIAL
+
+
+def _cite(passage: Passage) -> Citation:
+    return Citation(passage.document_id, passage.page, passage.text[:NEAR_MISS_CHARS])

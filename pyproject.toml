@@ -3,6 +3,7 @@ name = "readily"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "anthropic>=2.18.0",
     "pypdf>=7.3.0",
 ]
 
@@ -10,3 +11,7 @@ dependencies = [
 dev = [
     "pytest>=9.2.0",
 ]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
