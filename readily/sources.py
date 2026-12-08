@@ -5,13 +5,14 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Protocol
 
 from readily import prompts
 from readily.domain import Citation, Document, Passage, Requirement
 from readily.ingest import Sectioner
-from readily.model import LanguageModel
+from readily.model import LanguageModel, ModelError
 from readily.verify import QuoteVerifier, squash
 
 _OBLIGING = re.compile(r"\b(must|shall|required to|may not)\b", re.I)
@@ -21,6 +22,7 @@ _ANSWER_BOXES = re.compile(r"No\s+Citation\s*:?")  # the Yes / No / Citation lin
 _PAGE_FURNITURE = re.compile(r"Rev\. \d\d/\d{4}|Review Findings:")
 TABLE = "table: read this page yourself"
 UNVERIFIED = "the quotes offered could not be found on the page: read this passage yourself"
+NOT_READ = "not read, so read this passage yourself"
 
 
 @dataclass(frozen=True)
@@ -67,15 +69,26 @@ class DraftSection:
 
 
 class GuideExtractor:
-    def __init__(self, model: LanguageModel, sectioner: Sectioner, verifier: QuoteVerifier):
+    def __init__(self, model: LanguageModel, sectioner: Sectioner, verifier: QuoteVerifier, workers: int = 1):
         self._model = model
         self._sectioner = sectioner
         self._verifier = verifier
+        self._workers = workers
 
     def requirements(self, document: Document) -> Extraction:
         passages = self._sectioner.passages(document)
-        sections = tuple(self._read(passage) for passage in passages)
+        with ThreadPoolExecutor(self._workers) as pool:  # passages are independent; order is kept
+            sections = tuple(pool.map(self._read_or_report, passages))
         return Extraction(sections, unclaimed=obliging_sentences_outside(sections, passages))
+
+    def _read_or_report(self, passage: Passage) -> SectionResult:
+        """One failed passage must not lose the rest, and must never pass as "nothing here"."""
+        try:
+            return self._read(passage)
+        except (ModelError, ExtractionError) as error:
+            return SectionResult(
+                passage.section, passage.page, "(Updated" in passage.text, (), f"{NOT_READ} ({error})"
+            )
 
     def _read(self, passage: Passage) -> SectionResult:
         def result(requirements: Iterable[Requirement], none_because: str | None) -> SectionResult:

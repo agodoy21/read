@@ -22,7 +22,7 @@ from readily.library import Library
 from readily.model import ClaudeModel
 from readily.review import ComplianceReview
 from readily.search import Glossary, KeywordRetriever
-from readily.sources import QuestionnaireParser
+from readily.sources import NOT_READ, TABLE, UNVERIFIED, GuideExtractor, QuestionnaireParser
 from readily.store import Store
 from readily.verify import QuoteVerifier
 
@@ -39,6 +39,9 @@ def main() -> None:
     check_command = commands.add_parser("check", help="answer a form's questions from the policies (uses the model)")
     check_command.add_argument("pdf", type=Path)
     check_command.add_argument("--only", help="comma-separated question labels, such as Q10,Q31")
+    guide_command = commands.add_parser("guide", help="list the obligations in a policy guide (uses the model)")
+    guide_command.add_argument("pdf", type=Path)
+    guide_command.add_argument("--workers", type=int, default=4, help="passages read at once")
     args = parser.parse_args()
 
     store = Store(args.db)
@@ -51,6 +54,8 @@ def main() -> None:
     elif args.command == "form":
         for requirement in QuestionnaireParser().requirements(PdfLoader().load(args.pdf)).requirements:
             print(f"{requirement.label:>4}  p{requirement.source.page:<2}  {requirement.text[:110]}")
+    elif args.command == "guide":
+        guide(args.pdf, args.workers, store)
     elif args.command == "check":
         check(args.pdf, set(args.only.split(",")) if args.only else None, store)
 
@@ -77,6 +82,37 @@ def check(pdf: Path, only: set[str] | None, store: Store) -> None:
                 print(f"       ! conflict, {policy.number} p{claim.conflict.page}: \"{quote[:200]}\"")
         for question in finding.term_questions:
             print(f"   ? {question}")
+
+
+def guide(pdf: Path, workers: int, store: Store) -> None:
+    load_env_file(Path(".env"))
+    document = PdfLoader().load(pdf)
+    store.save_document(document)
+    extractor = GuideExtractor(ClaudeModel(), Sectioner(), QuoteVerifier(store.document), workers)
+    extraction = extractor.requirements(document)
+    store.save_extraction(document.id, extraction)
+
+    found = extraction.requirements
+    empty = Counter(
+        "not read" if s.none_because.startswith(NOT_READ) else "flagged" if s.none_because in (TABLE, UNVERIFIED) else "none"
+        for s in extraction.sections
+        if not s.requirements
+    )
+    print(f"{len(extraction.sections)} passages: {len(found)} obligations, "
+          f"{sum(r.actor == 'plan' for r in found)} on the plan; "
+          f"{sum(len(s.requirements) for s in extraction.sections if s.updated)} in passages marked updated")
+    print(f"passages with no obligations: {dict(empty)}; unclaimed obliging sentences: {len(extraction.unclaimed)}")
+    for section in extraction.sections:
+        for requirement in section.requirements:
+            mark = "*" if section.updated else " "
+            print(f"{mark} p{requirement.source.page:<3} [{requirement.actor}] {requirement.text}")
+    print("\nUNCLAIMED")
+    for sentence in extraction.unclaimed:
+        print(f"  p{sentence.page:<3} {sentence.quote[:200]}")
+    print("\nNO OBLIGATIONS")
+    for section in extraction.sections:
+        if not section.requirements:
+            print(f"  p{section.page:<3} {section.heading[:40]}: {section.none_because[:140]}")
 
 
 def load_env_file(path: Path) -> None:

@@ -7,11 +7,11 @@ from readily.domain import Document
 from readily.ingest import PdfLoader, Sectioner
 from readily.model import parse_reply
 from readily.sources import (
+    NOT_READ,
     TABLE,
     UNVERIFIED,
     DraftObligation,
     DraftSection,
-    ExtractionError,
     GuideExtractor,
     QuestionnaireParser,
 )
@@ -71,9 +71,13 @@ def test_drops_an_obligation_whose_quote_is_not_on_the_page():
     assert len(extraction.unclaimed) == 2
 
 
-def test_a_passage_with_no_obligations_and_no_reason_is_an_error():
-    with pytest.raises(ExtractionError):
-        extractor(DraftSection()).requirements(GUIDE)
+def test_a_passage_the_model_fails_on_is_reported_and_the_rest_are_still_read():
+    extraction = extractor(DraftSection(), NONE).requirements(GUIDE)
+    failed, background = extraction.sections
+    assert failed.requirements == () and failed.none_because.startswith(NOT_READ)
+    assert "no obligations and no reason" in failed.none_because
+    assert background.none_because == "background only"
+    assert len(extraction.unclaimed) == 2, "its obliging sentences still show as unclaimed"
 
 
 def test_a_table_page_is_flagged_and_never_sent_to_the_model():
