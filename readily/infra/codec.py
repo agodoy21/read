@@ -6,6 +6,7 @@ Used by the store to persist them and by model clients to parse replies.
 from __future__ import annotations
 
 import dataclasses
+import json
 from datetime import date, datetime
 from enum import Enum
 from types import NoneType, UnionType
@@ -45,6 +46,8 @@ def decode(kind: Any, data: Any) -> Any:
         return datetime.fromisoformat(data)
     if kind is date:
         return date.fromisoformat(data)
+    if kind is float and isinstance(data, int) and not isinstance(data, bool):
+        return float(data)  # JSON writes 1.0 as 1
     if kind in (str, int, float, bool) and not isinstance(data, kind):
         raise TypeError(f"expected {kind.__name__}, got {type(data).__name__}")
     return data
@@ -69,3 +72,11 @@ def schema(kind: Any) -> dict[str, Any]:
     if isinstance(kind, type) and issubclass(kind, Enum):
         return {"type": "string", "enum": [member.value for member in kind]}
     return {"type": {str: "string", int: "integer", float: "number", bool: "boolean"}[kind]}
+
+
+def parse_reply(reply: str, answer: Any) -> Any:
+    """Parse a JSON reply that may be wrapped in prose. For clients without schema-constrained output."""
+    start, end = reply.find("{"), reply.rfind("}")
+    if start < 0 or end < start:
+        raise ValueError("the reply contains no JSON object")
+    return decode(answer, json.loads(reply[start : end + 1]))

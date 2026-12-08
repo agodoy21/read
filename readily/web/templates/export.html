@@ -9,6 +9,21 @@
 {% if decided < total %}
 <p class="note warn">{{ total - decided }} {{ 'row is' if total - decided == 1 else 'rows are' }} undecided. Undecided rows are listed as undecided, never as answers.</p>
 {% endif %}
+{% if todo %}
+<section class="card">
+  <header class="card-head"><div><h2>What needs to be written or updated</h2><p class="meta">From the rows you have decided, by policy.</p></div></header>
+  <div class="table">
+    <div class="table-head"><span>Policy</span><span>Rows</span></div>
+    {% for action, policy, count in todo %}
+    <div class="table-row">
+      <span class="name"><span class="state {{ 'partial' if action == 'update' else 'conflict' if action == 'fix' else '' }}">To {{ action }}</span>
+        {{ policy or ('no policy covers this' if action == 'write' else 'policy not named') }}</span>
+      <span class="meta">{{ count }}</span>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 <section class="card">
   <div class="table">
     <div class="table-row">

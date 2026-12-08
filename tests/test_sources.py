@@ -3,10 +3,8 @@ from pathlib import Path
 import pytest
 from conftest import FakeModel
 
-from readily.domain import Document
-from readily.ingest import PdfLoader, Sectioner
-from readily.model import parse_reply
-from readily.sources import (
+from readily.core.ingest import PdfLoader, Sectioner
+from readily.core.sources import (
     NOT_READ,
     TABLE,
     UNVERIFIED,
@@ -15,7 +13,9 @@ from readily.sources import (
     GuideExtractor,
     QuestionnaireParser,
 )
-from readily.verify import QuoteVerifier
+from readily.core.verify import QuoteVerifier
+from readily.domain import Document
+from readily.infra.codec import parse_reply
 
 GUIDE = Document(
     "guide",
@@ -122,7 +122,7 @@ def test_the_real_form_has_64_questions_numbered_in_order():
 
 
 def test_builds_a_strict_schema_for_a_model_answer():
-    from readily.codec import schema
+    from readily.infra.codec import schema
 
     built = schema(DraftSection)
     assert built["required"] == ["obligations", "none_because"] and built["additionalProperties"] is False

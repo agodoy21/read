@@ -18,26 +18,33 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import os
+import random
 import subprocess
 import sys
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
 
-from readily import prompts
-from readily.assess import Assessor
-from readily.evaluate import Consistency, Evaluation, History, Judge, Labels, Outcome, Split, report, report_consistency
-from readily.judge import ModelJudge
-from readily.ingest import POLICY_SECTIONS, PdfLoader, Sectioner
-from readily.library import Library
-from readily.model import ClaudeModel
-from readily.review import ComplianceReview
-from readily.search import Glossary, KeywordRetriever, PinnedPolicies, likely_policies
-from readily.stats import Runs, changes, render, summarise
-from readily.sources import NOT_READ, TABLE, UNVERIFIED, GuideExtractor, QuestionnaireParser
-from readily.store import Store
-from readily.verify import QuoteVerifier
+from readily import prompts, wiring
+from readily.config import SETTINGS
+from readily.core.decide import STATES, ClaimScorer, fit
+from readily.core.guides import Arrival, Shelf
+from readily.core.ingest import POLICY_SECTIONS, PdfLoader, Sectioner, sentences
+from readily.core.library import Library
+from readily.core.review import ComplianceReview
+from readily.core.search import KeywordRetriever, PinnedPolicies, likely_policies
+from readily.core.sources import NOT_READ, TABLE, UNVERIFIED, GuideExtractor, QuestionnaireParser
+from readily.core.tags import SentenceTagger, guide_sentences
+from readily.core.verify import QuoteVerifier
+from readily.infra.store import Store
+from readily.measure.evaluate import Consistency, Evaluation, History, Judge, Labels, Outcome, Score, Split, report, report_consistency
+from readily.measure.judge import DecisionJudge, ModelJudge
+from readily.measure.stats import Runs, changes, render, summarise
+from readily.measure.trial import Setup, Trial, Trials, compare, listing
 
 
 def main() -> None:
@@ -51,12 +58,14 @@ def main() -> None:
     check_command.add_argument("pdf", type=Path)
     check_command.add_argument("--only", help="comma-separated question labels, such as Q10,Q31")
     check_command.add_argument("--pin", help="comma-separated policy numbers to read in full for every question")
+    check_command.add_argument("--decide", nargs="?", const=",".join(wiring.PARTS), default="", help="use the decision model: any of rank, second, conflict; all three when given alone")
     guide_command = commands.add_parser("guide", help="list the obligations in a policy guide (uses the model)")
     guide_command.add_argument("pdf", type=Path)
     guide_command.add_argument("--workers", type=int, default=4, help="passages read at once")
     stats_command = commands.add_parser("stats", help="run a form and print its numbers; no answer key needed")
     stats_command.add_argument("pdf", type=Path)
     stats_command.add_argument("--pin", help="comma-separated policy numbers to read in full for every question")
+    stats_command.add_argument("--decide", nargs="?", const=",".join(wiring.PARTS), default="", help="use the decision model: any of rank, second, conflict; all three when given alone")
     stats_command.add_argument("--fresh", action="store_true", help="assess every question again, not only the missing ones")
     stats_command.add_argument("--note", default="", help="a few words on what changed since the last run")
     labels_command = commands.add_parser("labels", help="write a blank answer key for a form, as CSV")
@@ -68,14 +77,43 @@ def main() -> None:
     evaluate_command.add_argument("--sealed", action="store_true", help="run the sealed set; prints totals only")
     evaluate_command.add_argument("--pin", help="comma-separated policy numbers to read in full")
     evaluate_command.add_argument("--why", default="", help="the one change this run is testing")
+    evaluate_command.add_argument("--decide", nargs="?", const=",".join(wiring.PARTS), default="", help="use the decision model: any of rank, second, conflict; all three when given alone")
     evaluate_command.add_argument("--runs", type=int, default=1, help="assess the set this many times afresh and report how steady the answers are")
     evaluate_command.add_argument("--fresh", action="store_true", help="assess every question again; by default stored answers are scored")
+    trial_command = commands.add_parser("trial", help="measure a set-up of the tool over a whole form, and keep each run")
+    actions = trial_command.add_subparsers(dest="action", required=True)
+    run_action = actions.add_parser("run", help="run a set-up and keep the result under data/trials/<name>/<run>")
+    run_action.add_argument("name", help="a short name for this set-up, such as baseline or pinned")
+    run_action.add_argument("--pin", help="comma-separated policy numbers to read in full for every question")
+    run_action.add_argument("--decide", nargs="?", const=",".join(wiring.PARTS), default="", help="use the decision model: any of rank, second, conflict; all three when given alone")
+    run_action.add_argument("--note", default="", help="a few words on what this set-up is testing")
+    rerun_action = actions.add_parser("rerun", help="run stored set-ups again with the code as it is now, and show what changed")
+    rerun_action.add_argument("names", nargs="*", help="the set-ups to run again")
+    rerun_action.add_argument("--all", action="store_true", help="every set-up on file")
+    for action in (run_action, rerun_action):
+        action.add_argument("--workers", type=int, default=4, help="questions assessed at once")
+        action.add_argument("--form", type=Path, help="the form; found by itself when data/forms holds one PDF")
+        action.add_argument("--labels", type=Path, help="the answer key; data/labels/hospice.csv unless named")
+    actions.add_parser("list", help="every set-up with its latest numbers and where it is kept")
+    actions.add_parser("show", help="one run's report and folder").add_argument("trial", help="name, or name@run")
+    compare_action = actions.add_parser("compare", help="two runs side by side: what was fixed, what broke, which answers changed")
+    compare_action.add_argument("before", help="name, or name@run")
+    compare_action.add_argument("after", help="name, or name@run")
+    calibrate_command = commands.add_parser("calibrate", help="rate the sentences the answer key accepts against random ones, and set the cut-offs (uses the model)")
+    calibrate_command.add_argument("pdf", type=Path)
+    calibrate_command.add_argument("labels", type=Path)
     judge_command = commands.add_parser("judge", help="have a second reader check stored answers that have no label (uses the model)")
     judge_command.add_argument("pdf", type=Path)
     judge_command.add_argument("labels", type=Path, help="the answer key; only its split column is used")
     judge_command.add_argument("--tune", action="store_true", help="judge the tune set; the sealed set is the default")
+    judge_command.add_argument("--decide", action="store_true", help="judge with the decision model, a different kind of reader from the one being judged")
+    tag_command = commands.add_parser("tag", help="tag every policy sentence once with the decision model, and report what the heading rule leaves out")
+    tag_command.add_argument("--limit", type=int, default=0, help="tag only this many policies; 0 means all")
+    guide_tags_command = commands.add_parser("guide-tags", help="rate every sentence of a policy guide as an obligation, on whom, and how firm")
+    guide_tags_command.add_argument("pdf", type=Path)
     commands.add_parser("demo", help="add a small invented library and review, to try the web pages")
     serve_command = commands.add_parser("serve", help="open the web pages")
+    serve_command.add_argument("--decide", nargs="?", const=",".join(wiring.PARTS), default="", help="use the decision model: any of rank, second, conflict; all three when given alone")
     serve_command.add_argument("--port", type=int, default=8787)
     args = parser.parse_args()
 
@@ -92,17 +130,25 @@ def main() -> None:
     elif args.command == "guide":
         guide(args.pdf, args.workers, store)
     elif args.command == "check":
-        check(args.pdf, set(args.only.split(",")) if args.only else None, args.pin.split(",") if args.pin else [], store)
+        check(args.pdf, set(args.only.split(",")) if args.only else None, args.pin.split(",") if args.pin else [], wiring.parts_from(args.decide), store)
     elif args.command == "stats":
-        stats(args.pdf, args.pin.split(",") if args.pin else [], args.fresh, args.note, store)
+        stats(args.pdf, args.pin.split(",") if args.pin else [], args.fresh, args.note, wiring.parts_from(args.decide), store)
     elif args.command == "labels":
         questions = QuestionnaireParser().requirements(PdfLoader().load(args.pdf)).requirements
         print(Labels.blank(questions, set(args.tune.split(",")) if args.tune else None), end="")
     elif args.command == "evaluate":
         split = Split.SEALED if args.sealed else Split.TUNE
-        evaluate(args.pdf, args.labels, split, args.pin.split(",") if args.pin else [], args.why, args.fresh, args.runs, store)
+        evaluate(args.pdf, args.labels, split, args.pin.split(",") if args.pin else [], args.why, args.fresh, args.runs, wiring.parts_from(args.decide), store)
+    elif args.command == "trial":
+        trial_command_line(args, store)
+    elif args.command == "calibrate":
+        calibrate(args.pdf, args.labels, store)
     elif args.command == "judge":
-        judge(args.pdf, args.labels, Split.TUNE if args.tune else Split.SEALED, store)
+        judge(args.pdf, args.labels, Split.TUNE if args.tune else Split.SEALED, args.decide, store)
+    elif args.command == "tag":
+        tag(args.limit, store)
+    elif args.command == "guide-tags":
+        guide_tags(args.pdf, store)
     elif args.command == "demo":
         from readily.demo import seed
 
@@ -111,13 +157,13 @@ def main() -> None:
     elif args.command == "serve":
         import uvicorn
 
-        from readily.api import create_app
+        from readily.web.app import create_app
 
         load_env_file(Path(".env"))
-        uvicorn.run(create_app(store), host="127.0.0.1", port=args.port)
+        uvicorn.run(create_app(store, parts=wiring.parts_from(args.decide)), host="127.0.0.1", port=args.port)
 
 
-def check(pdf: Path, only: set[str] | None, pins: list[str], store: Store) -> None:
+def check(pdf: Path, only: set[str] | None, pins: list[str], parts: tuple[str, ...], store: Store) -> None:
     load_env_file(Path(".env"))
     form = PdfLoader().load(pdf)
     store.save_document(form)
@@ -128,9 +174,7 @@ def check(pdf: Path, only: set[str] | None, pins: list[str], store: Store) -> No
     passages = pinned.passages()
     if passages:
         print(f"reading in full: {', '.join(d.policy.number for d in pinned.documents())} ({len(passages)} passages)")
-    assessor = Assessor(
-        KeywordRetriever(store), ClaudeModel(), QuoteVerifier(store.document), Glossary(store), pinned=passages
-    )
+    assessor = wiring.assessor(store, pins, parts)
     review = ComplianceReview(QuestionnaireParser(), assessor, store, library)
     for requirement, finding in review.run(form, only):
         print(f"\n{requirement.label}  {finding.verdict.value.upper()}  {requirement.text[:120]}")
@@ -149,7 +193,7 @@ def check(pdf: Path, only: set[str] | None, pins: list[str], store: Store) -> No
             print(f"   ? {question}")
 
 
-def stats(pdf: Path, pins: list[str], fresh: bool, note: str, store: Store) -> None:
+def stats(pdf: Path, pins: list[str], fresh: bool, note: str, parts: tuple[str, ...], store: Store) -> None:
     """Assess whatever is missing, then print the numbers for the whole form and what changed since last time.
 
     Findings are saved in the same database the web pages read, so the run also appears there as a review.
@@ -171,9 +215,7 @@ def stats(pdf: Path, pins: list[str], fresh: bool, note: str, store: Store) -> N
     if todo and not os.environ.get("ANTHROPIC_API_KEY"):
         print(f"{len(todo)} questions are not assessed yet, and no model key is set. Add ANTHROPIC_API_KEY to .env.\n")
     elif todo:
-        assessor = Assessor(
-            KeywordRetriever(store), ClaudeModel(), QuoteVerifier(store.document), Glossary(store), pinned=pinned.passages()
-        )
+        assessor = wiring.assessor(store, pins, parts)
         started = time.monotonic()
         for done, requirement in enumerate(todo, start=1):
             print(f"\rassessing {done} of {len(todo)}", end="", file=sys.stderr, flush=True)
@@ -197,16 +239,13 @@ def stats(pdf: Path, pins: list[str], fresh: bool, note: str, store: Store) -> N
     runs.save(verdicts, note)
 
 
-def evaluate(pdf: Path, key: Path, split: Split, pins: list[str], why: str, fresh: bool, runs: int, store: Store) -> None:
+def evaluate(pdf: Path, key: Path, split: Split, pins: list[str], why: str, fresh: bool, runs: int, parts: tuple[str, ...], store: Store) -> None:
     """Score one set of labelled questions against the key. Stored answers are used; missing ones are assessed."""
     load_env_file(Path(".env"))
     labels = Labels.read(key)
     questions = QuestionnaireParser().requirements(PdfLoader().load(pdf)).requirements
     pinned = PinnedPolicies(store, pins)
-    model = ClaudeModel()
-    assessor = Assessor(
-        KeywordRetriever(store), model, QuoteVerifier(store.document), Glossary(store), pinned=pinned.passages()
-    )
+    assessor = wiring.assessor(store, pins, parts)
 
     def answer(requirement):
         stored = None if fresh or runs > 1 else store.finding(requirement.id)
@@ -215,8 +254,9 @@ def evaluate(pdf: Path, key: Path, split: Split, pins: list[str], why: str, fres
     history = History(Path("data/eval"), {
         "commit": current_commit(),
         "prompts": prompts.VERSION,
-        "model": model.name,
+        "model": SETTINGS.writer.name,
         "pinned": " ".join(d.policy.number for d in pinned.documents()),
+        "decide": " ".join(parts),
     })
     before = history.last(split)
     judge = Judge(lambda document_id: getattr(getattr(store.document(document_id), "policy", None), "number", None))
@@ -229,7 +269,150 @@ def evaluate(pdf: Path, key: Path, split: Split, pins: list[str], why: str, fres
     print(report(split, score, before, history.looks(split), len(labels.unlabelled)))
 
 
-def judge(pdf: Path, key: Path, split: Split, store: Store) -> None:
+def only_file(given: Path | None, folder: str, pattern: str) -> Path:
+    """The file named, or the single one in a folder."""
+    if given:
+        return given
+    found = sorted(Path(folder).glob(pattern))
+    if len(found) != 1:
+        raise SystemExit(f"{folder} holds {len(found)} files matching {pattern}; name the one to use")
+    return found[0]
+
+
+def trial_command_line(args: argparse.Namespace, store: Store) -> None:
+    trials = Trials()
+    if args.action == "list":
+        print(listing(trials))
+    elif args.action == "show":
+        print(trials.load(args.trial).report)
+        print(f"kept in {trials.folder(args.trial)}")
+    elif args.action == "compare":
+        print(compare(trials.load(args.before), trials.load(args.after)))
+    elif args.action == "run":
+        pins = args.pin.split(",") if args.pin else []
+        run = run_trial(args.name, pins, wiring.parts_from(args.decide), args.note, args, store)
+        print(f"\n{run.report}\n\nkept in {trials.save(run)}")
+    elif args.action == "rerun":
+        for name in trials.names() if args.all else args.names:
+            before = trials.load(name)
+            after = run_trial(name, list(before.setup.pinned), before.setup.parts, before.setup.note, args, store)
+            print(f"\n{compare(before, after)}\n\nkept in {trials.save(after)}")
+
+
+def run_trial(name: str, pins: list[str], parts: tuple[str, ...], note: str, args: argparse.Namespace, store: Store) -> Trial:
+    """One set-up, the whole form: assess every question afresh, score the labelled ones, and have a second
+    reader check the unseen ones. A review's stored answers are not touched."""
+    load_env_file(Path(".env"))
+    questions = QuestionnaireParser().requirements(PdfLoader().load(only_file(args.form, "data/forms", "*.pdf"))).requirements
+    key = only_file(args.labels, "data/labels", "hospice.csv")
+    labels = Labels.read(key)
+    assessor, verifier = wiring.assessor(store, pins, parts), QuoteVerifier(store.document)
+    number = lambda document_id: getattr(getattr(store.document(document_id), "policy", None), "number", None)  # noqa: E731
+
+    done = 0
+
+    def answer(requirement):
+        nonlocal done
+        try:
+            return assessor.assess(requirement)
+        except Exception as error:  # one failed question must not stop the trial
+            print(f"\ncould not assess {requirement.label}: {error}", file=sys.stderr)
+            return None
+        finally:
+            done += 1
+            print(f"\rassessed {done} of {len(questions)}", end="", file=sys.stderr, flush=True)
+
+    started = time.monotonic()
+    with ThreadPoolExecutor(args.workers) as pool:
+        answers = dict(zip((r.label for r in questions), pool.map(answer, questions), strict=True))
+    minutes = (time.monotonic() - started) / 60
+    print(file=sys.stderr)
+
+    marker = Judge(number)
+    outcomes = {q: marker.judge(answers.get(q), label) for q, label in labels.of(Split.TUNE).items()}
+
+    unseen = {row["question"] for row in csv.DictReader(key.open(newline="", encoding="utf-8-sig")) if row["split"] == Split.SEALED}
+    votes = likely_policies((r.text for r in questions), KeywordRetriever(store))
+    main_policy = [document_id for document_id, _ in votes.most_common(1)]
+
+    def read(finding):
+        return [p for document_id in dict.fromkeys([*main_policy, *finding.cited_documents]) for p in store.passages_of(document_id)]
+
+    decider = wiring.decision_model()
+    second_reader = DecisionJudge(ClaimScorer(decider, store), verifier, read, wiring.cutoffs())
+    opinions = {}
+    for requirement in questions:
+        if requirement.label in unseen and answers.get(requirement.label):
+            print(f"\rsecond reader on {requirement.label}   ", end="", file=sys.stderr, flush=True)
+            opinions[requirement.label] = second_reader.judge(requirement, answers[requirement.label])
+    print(file=sys.stderr)
+
+    cuts = wiring.cutoffs()
+    setup = Setup(
+        name=name, when=datetime.now(UTC).isoformat(timespec="seconds"), commit=current_commit(), prompts=prompts.VERSION,
+        writer=SETTINGS.writer.name, decider=decider.name, pinned=tuple(pins), parts=parts, likely=cuts.likely, related=cuts.related, note=note,
+    )
+    summary = summarise(answers, verifier, number)
+    reading = "reading " + ", ".join(pins) + " in full" if pins else "no policy pinned"
+    using = "decision model: " + ", ".join(parts) if parts else "decision model off"
+    counts = {outcome: sum(1 for o in opinions.values() if o.outcome == outcome) for outcome in (Outcome.AGREE, Outcome.TOO_GENEROUS, Outcome.TOO_STRICT)}
+    text = "\n\n".join([
+        render(summary, f"trial {name} · {reading} · {using} · {minutes:.0f} minutes"),
+        report(Split.TUNE, Score(outcomes), None, 0),
+        f"unseen · {len(opinions)} questions · second reader ({decider.name})\n"
+        + "   ".join(f"{outcome.value.replace('_', ' ')} {count}" for outcome, count in counts.items()),
+    ])
+    return Trial(setup, answers, outcomes, opinions, text)
+
+
+def calibrate(pdf: Path, key: Path, store: Store) -> None:
+    """Step 0: do the sentences the answer key accepts rate higher than random ones from the same policy?
+
+    For each labelled question, its accepted quotes and three times as many random sentences are rated
+    against every claim the stored answer left unproven. A sentence keeps its best rating.
+    """
+    load_env_file(Path(".env"))
+    questions = {r.label: r for r in QuestionnaireParser().requirements(PdfLoader().load(pdf)).requirements}
+    accepted: dict[str, list[tuple[str, str]]] = {}
+    for row in csv.DictReader(key.open(newline="", encoding="utf-8-sig")):
+        if row["split"] == Split.TUNE and row["verdict"] in ("met", "partial") and row.get("quote"):
+            accepted.setdefault(row["question"], []).append((row["policy"], row["quote"]))
+
+    decisions, dice, rated = wiring.decision_model(), random.Random(7), []
+    for done, (label, places) in enumerate(accepted.items(), start=1):
+        stored = store.finding(questions[label].id)
+        unproven = [claim.text for claim in stored[0].claims if not claim.evidence] if stored else []
+        if not unproven:
+            continue
+        print(f"\rrating {done} of {len(accepted)}", end="", file=sys.stderr, flush=True)
+        quotes = [quote for _, quote in places]
+        pool = [
+            sentence
+            for number in dict.fromkeys(policy for policy, _ in places)
+            for passage in store.passages_of(store.current_revision(number).id)
+            for sentence in sentences(passage.text)
+            if not any(sentence in quote or quote in sentence for quote in quotes)
+        ]
+        texts = quotes + dice.sample(pool, min(len(pool), 3 * len(quotes)))
+        best = [0.0] * len(texts)
+        for claim in unproven:
+            best = [max(old, new) for old, new in zip(best, decisions.chances(STATES.format(claim), texts), strict=True)]
+        rated += [(chance, position < len(quotes)) for position, chance in enumerate(best)]
+    print(file=sys.stderr)
+
+    def share(group: list[float], cut: float) -> str:
+        return f"{sum(c >= cut for c in group) / len(group):.0%}" if group else "n/a"
+
+    yes, no = [c for c, ok in rated if ok], [c for c, ok in rated if not ok]
+    cutoffs = fit(rated)
+    print(f"accepted sentences {len(yes)}: mean {sum(yes) / len(yes):.2f}, at or above 0.7: {share(yes, 0.7)}, at or above 0.35: {share(yes, 0.35)}")
+    print(f"random sentences   {len(no)}: mean {sum(no) / len(no):.2f}, at or above 0.7: {share(no, 0.7)}, at or above 0.35: {share(no, 0.35)}")
+    print(f"cut-offs read off these: likely {cutoffs.likely:.2f}, related {cutoffs.related:.2f}  (saved to {wiring.CUTOFFS})")
+    wiring.CUTOFFS.parent.mkdir(parents=True, exist_ok=True)
+    wiring.CUTOFFS.write_text(json.dumps({"likely": cutoffs.likely, "related": cutoffs.related}))
+
+
+def judge(pdf: Path, key: Path, split: Split, decide: bool, store: Store) -> None:
     """A second reader checks each stored answer in a set against the whole text of the policies it relies on."""
     load_env_file(Path(".env"))
     questions = QuestionnaireParser().requirements(PdfLoader().load(pdf)).requirements
@@ -241,7 +424,11 @@ def judge(pdf: Path, key: Path, split: Split, store: Store) -> None:
     def read(finding):
         return [p for document_id in dict.fromkeys([*main, *finding.cited_documents]) for p in store.passages_of(document_id)]
 
-    second_reader = ModelJudge(ClaudeModel(), QuoteVerifier(store.document), read)
+    verifier = QuoteVerifier(store.document)
+    if decide:
+        second_reader = DecisionJudge(ClaimScorer(wiring.decision_model(), store), verifier, read, wiring.cutoffs())
+    else:
+        second_reader = ModelJudge(wiring.writer(), verifier, read)
     rows, counts = [], dict.fromkeys(Outcome, 0)
     for requirement in (r for r in questions if r.label in wanted):
         stored = store.finding(requirement.id)
@@ -271,13 +458,47 @@ def judge(pdf: Path, key: Path, split: Split, store: Store) -> None:
         sheet.writeheader()
         sheet.writerows(rows)
     total = len(rows)
-    print(f"second reader · {split} set · {total} questions")
+    print(f"second reader ({'decision model' if decide else 'writing model'}) · {split} set · {total} questions")
     print("   ".join(f"{outcome.value.replace('_', ' ')} {count}" for outcome, count in counts.items()))
     for row in rows:
         if row["judge"] != Outcome.AGREE:
             where = f" [{row['missed_policy']} p{row['missed_page']}]" if row["missed_policy"] else ""
             print(f"  {row['question']} ({row['tool']}) {row['judge'].replace('_', ' ')}{where}: {row['reason']}")
     print(f"every row, with reasons: {out / f'{split}.csv'}")
+
+
+def tag(limit: int, store: Store) -> None:
+    """Tag the sentences of every current policy, then count the commitments the heading rule leaves out."""
+    load_env_file(Path(".env"))
+    tagger = SentenceTagger(wiring.decision_model(), store)
+    policies = store.current_policies()[: limit or None]
+    kept, everything = Sectioner(keep=POLICY_SECTIONS), Sectioner()
+    new = hidden = 0
+    for done, policy in enumerate(policies, start=1):
+        print(f"\rtagging {done} of {len(policies)}", end="", file=sys.stderr, flush=True)
+        searched = kept.passages(policy)
+        outside = [p for p in everything.passages(policy) if p.section not in POLICY_SECTIONS]
+        new += tagger.tag([*searched, *outside])
+        hidden += sum(1 for p in outside for s in sentences(p.text) if (t := tagger.of(s)) and t.commits >= 0.7)
+    print(file=sys.stderr)
+    print(f"policies {len(policies)}   sentences newly tagged {new}   tags on file {store.tagged()}")
+    print(f"outside the three searched headings, sentences rated as a plan commitment: {hidden}")
+
+
+def guide_tags(pdf: Path, store: Store) -> None:
+    """Rate every sentence of a Guide with the decision model and save them for a person to read."""
+    load_env_file(Path(".env"))
+    document = PdfLoader().load(pdf)
+    rated = guide_sentences(Sectioner().passages(document), wiring.decision_model())
+    plan = [g for g in rated if g.is_plan_obligation]
+    out = Path("data/eval/guide_sentences.csv")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("w", newline="") as file:
+        sheet = csv.writer(file)
+        sheet.writerow(["page", "obliges", "on_plan", "firm", "sentence"])
+        sheet.writerows([g.where.page, f"{g.obliges:.2f}", f"{g.on_plan:.2f}", f"{g.firm:.2f}", g.where.quote] for g in rated)
+    print(f"sentences {len(rated)}   obligations on the plan {len(plan)}   firm (must) {sum(g.firm >= 0.5 for g in plan)}   softer (should) {sum(g.firm < 0.5 for g in plan)}")
+    print(f"every sentence with its ratings: {out}")
 
 
 def current_commit() -> str:
@@ -288,8 +509,13 @@ def current_commit() -> str:
 def guide(pdf: Path, workers: int, store: Store) -> None:
     load_env_file(Path(".env"))
     document = PdfLoader().load(pdf)
-    store.save_document(document)
-    extractor = GuideExtractor(ClaudeModel(), Sectioner(), QuoteVerifier(store.document), workers)
+    shelf = Shelf(store)
+    arrival, match = shelf.arrival(document)
+    if arrival is not Arrival.HELD:  # on the shelf, so the web pages list it under Guides and not as a review
+        shelf.add(document)
+    if arrival is Arrival.LOOKS_LIKE:
+        print(f"this looks like a newer edition of {match.title} ({match.edition}); both are kept. Upload it on the Guides page to replace that one.")
+    extractor = GuideExtractor(wiring.writer(), Sectioner(), QuoteVerifier(store.document), workers)
     extraction = extractor.requirements(document)
     store.save_extraction(document.id, extraction)
 

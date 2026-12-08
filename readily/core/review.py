@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterator
 
-from readily.assess import Assessor
+from readily.core.assess import Assessor
+from readily.core.library import Library
+from readily.core.sources import Extraction, RequirementSource
 from readily.domain import Document, Finding, Requirement, Verdict
-from readily.library import Library
-from readily.sources import Extraction, RequirementSource
-from readily.store import Store
+from readily.infra.store import Store
 
 
 class ComplianceReview:

@@ -7,12 +7,12 @@ from __future__ import annotations
 
 from datetime import date
 
-from readily.assess import settle
+from readily.core.assess import settle
+from readily.core.library import Library
+from readily.core.sources import Extraction, SectionResult
+from readily.core.verify import QuoteVerifier
 from readily.domain import Citation, Claim, Document, Finding, PolicyHeader, Requirement
-from readily.library import Library
-from readily.sources import Extraction, SectionResult
-from readily.store import Store
-from readily.verify import QuoteVerifier
+from readily.infra.store import Store
 
 FORM_ID = "demo-form"
 LETTER = "APL 99-001"

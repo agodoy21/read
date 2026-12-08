@@ -3,12 +3,12 @@ from datetime import date, datetime
 import pytest
 from conftest import FakeModel, policy
 
-from readily.assess import Assessor, Draft, DraftClaim, DraftClaims, settle
+from readily.core.assess import Assessor, Draft, DraftClaim, DraftClaims, settle
+from readily.core.review import ComplianceReview
+from readily.core.search import Glossary, KeywordRetriever, PinnedPolicies, likely_policies
+from readily.core.sources import Extraction, SectionResult
+from readily.core.verify import QuoteVerifier
 from readily.domain import Citation, Claim, Decision, Document, Requirement, Verdict
-from readily.review import ComplianceReview
-from readily.search import Glossary, KeywordRetriever, PinnedPolicies, likely_policies
-from readily.sources import Extraction, SectionResult
-from readily.verify import QuoteVerifier
 
 EVIDENCE = Citation("x", 1, "quote")
 REQUIREMENT = Requirement(

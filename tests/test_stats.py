@@ -1,8 +1,8 @@
 """The numbers for a run. No model: findings are built by hand, quotes are checked against a real page."""
 
+from readily.core.verify import QuoteVerifier
 from readily.domain import Citation, Claim, Finding, Verdict
-from readily.stats import Runs, changes, render, summarise
-from readily.verify import QuoteVerifier
+from readily.measure.stats import Runs, changes, render, summarise
 
 REAL = "The plan shall provide hospice services upon Member election"
 

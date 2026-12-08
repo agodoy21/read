@@ -181,3 +181,28 @@ input[type="search"] { width: min(320px, 100%); }
 .pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--obsidian); }
 .card-foot { display: flex; gap: 10px; padding: 16px 24px; border-top: 1px solid var(--line); background: var(--wash); }
 .card-foot input { flex: 1; }
+.read { justify-content: flex-start; align-items: baseline; font-size: 0.92rem; }
+.read b { flex: none; min-width: 2.6rem; }
+.refused { margin: 0 24px 12px; }
+.card-head .button { flex: none; white-space: nowrap; }
+
+/* Guides */
+.guide-row { display: grid; grid-template-columns: minmax(0, 1fr) 130px 60px 100px 80px 150px; }
+.ledger { margin-bottom: 14px; padding: 14px 18px; font-size: 0.92rem; background: var(--cloud); border: 1px solid var(--line); border-left: 3px solid var(--meadow); }
+.search { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.search input[type="search"] { flex: 1; width: auto; }
+.chip.pile { border-style: dashed; }
+.rows .grow, .sheet-head .grow { flex: 1; }
+.rows.long .label { width: 64px; }
+.passage { margin-bottom: 12px; scroll-margin-top: 16px; }
+.passage:target { border-color: var(--obsidian); }
+.passage .sheet-head { display: flex; align-items: center; gap: 10px; }
+.paragraph { margin: 0; padding: 10px 30px; border-bottom: 1px solid var(--line); }
+.paragraph .page { margin-top: 10px; padding: 16px 18px; background: var(--wash); }
+.reason { padding: 12px 30px; color: var(--muted); font-size: 0.92rem; }
+.obligation { padding: 18px 30px; }
+.obligation + .obligation { border-top: 1px solid var(--line); }
+.obligation .requirement { margin: 6px 0; font-size: 1.05rem; }
+.obligation .meta { margin-top: 10px; }
+.tagline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.86rem; }
+.trace { margin: 8px 0 14px; padding: 10px 14px; font-size: 0.9rem; background: var(--wash); border-left: 3px solid var(--stone); line-height: 1.9; }

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% block title %}A newer edition? · Readily{% endblock %}
+{% block icon %}{{ icon('library') }}{% endblock %}
+{% block heading %}Does this replace the one you have?{% endblock %}
+{% block sub %}{{ document.name }} looks like a Guide already on file. Nothing has been read from it yet.{% endblock %}
+{% block crumbs %}<a href="/">reviews</a> / <a href="/guides">guides</a> / <b>new upload</b>{% endblock %}
+{% block main %}
+<section class="card">
+  <div class="table">
+    <div class="table-head"><span>On file</span><span>Edition</span></div>
+    <a class="table-row" href="/guides/{{ match.document_id }}"><span class="name">{{ match.title }}</span><span class="meta">{{ match.edition }} · {{ pages }} pages</span></a>
+    <div class="table-head"><span>Just uploaded</span><span></span></div>
+    <div class="table-row"><span class="name">{{ document.name }}</span><span class="meta">{{ document.pages|length }} pages</span></div>
+  </div>
+  <form method="post" class="card-foot">
+    <input type="hidden" name="like" value="{{ match.document_id }}">
+    <button class="primary" name="answer" value="replace">Yes, it replaces it</button>
+    <button name="answer" value="keep">No, keep both</button>
+  </form>
+</section>
+<p class="meta">If it replaces it, the older edition is kept so past citations still open, and it leaves the list.
+  The new edition will show which obligations are new since the old one.</p>
+{% endblock %}

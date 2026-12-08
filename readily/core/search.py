@@ -8,7 +8,7 @@ from collections.abc import Collection, Iterable
 from typing import Protocol
 
 from readily.domain import Document, Passage
-from readily.store import Store
+from readily.infra.store import Store
 
 _STOPWORDS = frozenset(
     "a an and any are as at be been by can do does for from has have if in is it its may must not of on or "

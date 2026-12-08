@@ -3,7 +3,7 @@
 import pytest
 
 from readily.domain import Citation, Claim, Finding, Requirement, Verdict
-from readily.evaluate import Consistency, Evaluation, History, Judge, Label, LabelError, Labels, Outcome, Score, Split, report, report_consistency
+from readily.measure.evaluate import Consistency, Evaluation, History, Judge, Label, LabelError, Labels, Outcome, Score, Split, report, report_consistency
 
 MET, PARTIAL, NOT_FOUND, CONFLICT = Verdict.MET, Verdict.PARTIAL, Verdict.NOT_FOUND, Verdict.CONFLICT
 PLACE = frozenset({("GG.1503", 3)})

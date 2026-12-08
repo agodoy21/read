@@ -12,7 +12,8 @@ import os
 import re
 import threading
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,16 +24,18 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from readily.assess import Assessor
-from readily.domain import Citation, Decision, Document, Finding, Requirement, Verdict
-from readily.ingest import POLICY_SECTIONS, PdfLoader, Sectioner
-from readily.library import Library
-from readily.model import ClaudeModel
-from readily.review import ComplianceReview
-from readily.search import Glossary, KeywordRetriever, PinnedPolicies, likely_policies
-from readily.sources import Extraction, QuestionnaireParser
-from readily.store import Store
-from readily.verify import QuoteVerifier
+from readily import wiring
+from readily.config import SETTINGS
+from readily.core.guides import Shelf, source_of
+from readily.core.ingest import POLICY_SECTIONS, PdfLoader, Sectioner
+from readily.core.library import Library
+from readily.core.review import ComplianceReview
+from readily.core.screen import FormScreen, Refused
+from readily.core.search import Glossary, KeywordRetriever, PinnedPolicies, likely_policies
+from readily.core.sources import Extraction, QuestionnaireParser, RequirementSource
+from readily.domain import Citation, Decision, Document, Finding, Guide, PolicyHeader, Requirement, Verdict
+from readily.infra.store import Store
+from readily.web.guides import Readings, add_guide_routes, scopes_of
 
 # The tool never says "compliant". It says what it found; the analyst decides.
 LABELS = {
@@ -43,7 +46,11 @@ LABELS = {
 }
 PENDING = {"error": "Could not assess", "waiting": "Waiting", "not_run": "Not run yet"}
 FILTERS = ("todo", "met", "partial", "not_found", "conflict", "error", "all")
+# What a decided row asks of the policy owners, in Alex's words: flag what needs to be written or updated.
+ACTIONS = {Verdict.NOT_FOUND: "write", Verdict.PARTIAL: "update", Verdict.CONFLICT: "fix"}
 NO_KEY = "No model key is set. Add ANTHROPIC_API_KEY to .env, restart, then press Run."
+NO_POLICIES = "Add your policies first. A form is checked against them."
+SECONDS_A_QUESTION = 15  # measured on the real form, 8 Dec 2026: 64 questions, four at a time, about 4 minutes
 
 _LETTER = re.compile(r"APL\s*(\d{2})\s*-\s*(\d{3})")
 
@@ -88,15 +95,27 @@ class Row:
 class Runs:
     """Reviews being assessed in the background, and the rows that failed."""
 
-    def __init__(self, store: Store, review: Callable[[str], ComplianceReview]):
+    def __init__(
+        self,
+        store: Store,
+        review: Callable[[str], ComplianceReview],
+        workers: int = 1,
+        requirements: Callable[[str], list[Requirement]] | None = None,
+    ):
         self._store = store
         self._review = review
+        self._workers = workers  # questions assessed at once
+        self._requirements = requirements or (lambda document_id: store.extraction(document_id, Extraction).requirements)
+        self._queued: set[str] = set()  # rows waiting for their turn or being assessed
         self._running: set[str] = set()
         self._errors: dict[str, str] = {}
         self._blocked: dict[str, str] = {}
 
-    def start(self, document_id: str) -> None:
-        """Assess every row that has no finding yet. Safe to call again: finished rows are kept."""
+    def start(self, document_id: str, only: Collection[str] | None = None) -> None:
+        """Assess every row that has no finding yet, or only the rows with these ids.
+
+        Safe to call again: finished rows are kept.
+        """
         if document_id in self._running:
             return
         try:
@@ -106,10 +125,13 @@ class Runs:
             return
         self._blocked.pop(document_id, None)
         self._running.add(document_id)
-        threading.Thread(target=self._work, args=(document_id, review), daemon=True).start()
+        threading.Thread(target=self._work, args=(document_id, review, only), daemon=True).start()
 
     def running(self, document_id: str) -> bool:
         return document_id in self._running
+
+    def waiting(self, requirement_id: str) -> bool:
+        return requirement_id in self._queued
 
     def blocked(self, document_id: str) -> str | None:
         return self._blocked.get(document_id)
@@ -117,59 +139,122 @@ class Runs:
     def error(self, requirement_id: str) -> str | None:
         return self._errors.get(requirement_id)
 
-    def _work(self, document_id: str, review: ComplianceReview) -> None:
+    def _work(self, document_id: str, review: ComplianceReview, only: Collection[str] | None) -> None:
         try:
-            for requirement in self._store.extraction(document_id, Extraction).requirements:
-                if self._store.finding(requirement.id):
-                    continue
-                try:
-                    review.finding_for(requirement)
-                    self._errors.pop(requirement.id, None)
-                except Exception as error:  # one failed row must not stop the rest, or pass as "not found"
-                    self._errors[requirement.id] = str(error)
+            wanted = [r for r in self._requirements(document_id) if only is None or r.id in only]
+            waiting = [r for r in wanted if not self._store.finding(r.id)]
+            self._queued |= {r.id for r in waiting}
+            with ThreadPoolExecutor(self._workers) as pool:
+                list(pool.map(lambda requirement: self._one(review, requirement), waiting))
         finally:
             self._running.discard(document_id)
 
+    def _one(self, review: ComplianceReview, requirement: Requirement) -> None:
+        try:
+            review.finding_for(requirement)
+            self._errors.pop(requirement.id, None)
+        except Exception as error:  # one failed row must not stop the rest, or pass as "not found"
+            self._errors[requirement.id] = str(error)
+        finally:
+            self._queued.discard(requirement.id)
 
-def form_review(store: Store, library: Library, document_id: str) -> ComplianceReview:
-    """The reviewer for one Submission Review Form, with the real model and that review's pinned policies."""
+
+def form_review(store: Store, library: Library, document_id: str, parts: Collection[str] = ()) -> ComplianceReview:
+    """The reviewer for one form or one Guide, with the real models and that review's pinned policies."""
     if not os.environ.get("ANTHROPIC_API_KEY"):
         raise RuntimeError(NO_KEY)
-    pinned = PinnedPolicies(store, store.pins(document_id)).passages()
-    assessor = Assessor(
-        KeywordRetriever(store), ClaudeModel(), QuoteVerifier(store.document), Glossary(store), pinned=pinned
-    )
+    assessor = wiring.assessor(store, store.pins(document_id), parts)
     return ComplianceReview(QuestionnaireParser(), assessor, store, library)
 
 
 def create_app(
-    store: Store, data: Path = Path("data"), review: Callable[[str], ComplianceReview] | None = None
+    store: Store,
+    data: Path = Path("data"),
+    review: Callable[[str], ComplianceReview] | None = None,
+    parts: Collection[str] = (),
+    workers: int = SETTINGS.review_workers,
+    reader: Callable[[], RequirementSource] | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Readily · Every answer, proven on the page")
     here = Path(__file__).parent
     app.mount("/static", StaticFiles(directory=here / "static"), name="static")
     pages = Jinja2Templates(directory=here / "templates")
     library = Library(store, Sectioner(keep=POLICY_SECTIONS))
-    runs = Runs(store, review or (lambda document_id: form_review(store, library, document_id)))
-    pages.env.globals["cite"] = lambda citation: cite(store, citation)
-    pages.env.globals["asset"] = lambda name: asset(here / "static", name)
+    # The real reviewer needs a key. Say so before she starts, not after.
+    no_key = lambda: NO_KEY if review is None and not os.environ.get("ANTHROPIC_API_KEY") else None  # noqa: E731
+    shelf = Shelf(store)
 
-    def rows_of(document_id: str) -> list[Row]:
+    def requirements_of(document_id: str) -> list[Requirement]:
+        """A review's rows: a form's questions, or a Guide's obligations on the plan."""
         extraction = store.extraction(document_id, Extraction)
         if extraction is None:
             raise HTTPException(404, "no such review")
-        waiting = runs.running(document_id)
-        return [
-            Row(r, (store.finding(r.id) or (None,))[0], tuple(store.decisions(r.id)), runs.error(r.id), waiting)
-            for r in extraction.requirements
-        ]
+        guide = store.guide(document_id) is not None
+        return [r for r in extraction.requirements if not guide or r.actor == "plan"]
+
+    runs = Runs(store, review or (lambda document_id: form_review(store, library, document_id, parts)), workers, requirements_of)
+    screen = FormScreen(PdfLoader(), QuestionnaireParser())
+    pages.env.globals["cite"] = lambda citation: cite(store, citation)
+    pages.env.globals["asset"] = lambda name: asset(here / "static", name)
+
+    def row_of(requirement: Requirement) -> Row:
+        found = store.finding(requirement.id)
+        return Row(requirement, found[0] if found else None, tuple(store.decisions(requirement.id)), runs.error(requirement.id), runs.waiting(requirement.id))
+
+    def rows_of(document_id: str) -> list[Row]:
+        return [row_of(requirement) for requirement in requirements_of(document_id)]
+
+    def guide_reader() -> RequirementSource:
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            raise RuntimeError(NO_KEY)
+        return wiring.guide_reader(store)
+
+    guide_totals = add_guide_routes(app, pages, store, data, shelf, Readings(store, reader or guide_reader), row_of, no_key)
+
+    def minutes_for(rows: int) -> int:
+        return max(1, round(rows * SECONDS_A_QUESTION / workers / 60))
+
+    def scopes(document_id: str) -> list[tuple[str, str, frozenset[str]]]:
+        """The parts of a Guide she can choose to check, each as the ids of its rows not yet assessed."""
+        waiting = {r.requirement.id for r in rows_of(document_id) if r.finding is None}
+        return scopes_of(shelf, store.guide(document_id), store.extraction(document_id, Extraction), waiting)
+
+    def traced(requirement: Requirement) -> tuple[Guide, int, list[Row]] | None:
+        """The Guide page a form question cites, and what was read from it and decided there."""
+        cited = source_of(requirement, shelf.current())
+        if cited is None:
+            return None
+        extraction = store.extraction(cited.document_id, Extraction)
+        read = [r for r in extraction.requirements if r.source.page == cited.page and r.actor == "plan"] if extraction else []
+        return store.guide(cited.document_id), cited.page, [row_of(r) for r in read]
+
+    def found_before(rows: list[Row]) -> list[tuple[PolicyHeader, str]]:
+        """Policies that already gave evidence for the Guide pages these questions cite."""
+        cited: Counter[str] = Counter()
+        names: dict[str, str] = {}
+        for row in rows:
+            source = traced(row.requirement)
+            for obligation in source[2] if source else ():
+                for document_id in obligation.finding.cited_documents if obligation.finding else ():
+                    cited[document_id] += 1
+                    names[document_id] = source[0].short_name
+        policies = [(store.document(d), count, names[d]) for d, count in cited.most_common(3)]
+        return [(d.policy, f"evidence found here while checking {name}") for d, count, name in policies if d and d.policy]
+
+    def earlier_decision(guide: Guide | None, requirement: Requirement) -> tuple[str, Verdict] | None:
+        """What she decided for the same sentence in the edition this Guide replaced."""
+        before = shelf.earlier(guide, requirement) if guide and guide.replaces else None
+        decisions = store.decisions(before.id) if before else []
+        return (store.guide(guide.replaces).edition, decisions[-1].verdict) if decisions else None
 
     @app.get("/")
-    def home(request: Request, note: str = ""):
+    def home(request: Request, note: str = "", refused: str = ""):
         policies = library.current()
         reviews = [(d, rows_of(d.id)) for d in store.reviews()]
         return pages.TemplateResponse(request, "home.html", {
             "note": note,
+            "refused": refused,  # why the last upload was not taken as a form
+            "guides": guide_totals(),
             "policies": len(policies),
             "medi_cal": sum("Medi-Cal" in p.policy.programs for p in policies),
             "reviews": [(d, len(rows), sum(r.decided for r in rows)) for d, rows in reviews],
@@ -211,42 +296,62 @@ def create_app(
 
     @app.post("/reviews")
     def new_review(file: UploadFile):
-        document = PdfLoader().load(save_upload(file, data / "forms"))
-        extraction = QuestionnaireParser().requirements(document)
-        if not extraction.requirements:
-            return back_home(f"{document.name}: no questions found. Only Submission Review Forms are read here for now.")
-        store.save_document(document)
-        store.save_extraction(document.id, extraction)
-        return RedirectResponse(f"/reviews/{document.id}/pins", 303)  # one question before the run starts
+        """Screen the upload; keep it only if it is a form. Nothing is written for a refused file."""
+        name, body = Path(file.filename or "upload.pdf").name, file.file.read(screen.largest + 1)
+        if not library.current():
+            return refuse(NO_POLICIES)
+        try:
+            accepted = screen.screen(name, body)
+        except Refused as refusal:
+            return refuse(f"{name}: {refusal}")
+        document = accepted.document
+        if store.extraction(document.id, Extraction) is None:  # the same file again opens its review as it stands
+            (data / "forms").mkdir(parents=True, exist_ok=True)
+            (data / "forms" / name).write_bytes(body)
+            store.save_document(document)
+            store.save_extraction(document.id, accepted.extraction)
+        return RedirectResponse(f"/reviews/{document.id}/pins", 303)  # she sees what was read before anything runs
 
     @app.get("/reviews/{document_id}/pins")
     def pins_page(request: Request, document_id: str, note: str = ""):
         rows = rows_of(document_id)
+        guide = store.guide(document_id)
         votes = likely_policies((r.requirement.text for r in rows), KeywordRetriever(store))
-        suggestions = [(store.document(d).policy, count) for d, count in votes.most_common(3)]
+        suggestions = [(store.document(d).policy, f"{count} of {len(rows)} turn up here", count) for d, count in votes.most_common(3)]
+        # What she found while checking the Guide this form cites comes first: she searched once already.
+        known = {policy.number for policy, _, _ in suggestions}
+        earlier = [(policy, note, 0) for policy, note in found_before(rows) if policy.number not in known]
+        suggestions = earlier + suggestions
         started = any(r.finding for r in rows) or bool(store.pins(document_id))
         # Before she has chosen, tick the policy most questions point at, if at least half do.
-        lead = [policy.number for policy, count in suggestions[:1] if count * 2 >= len(rows)]
+        lead = [policy.number for policy, _, count in suggestions if count * 2 >= len(rows)][:1]
         pinned = store.pins(document_id) if started else lead
+        waiting = sum(r.finding is None for r in rows)
         return pages.TemplateResponse(request, "pins.html", {
             "document": store.document(document_id),
             "note": note,
+            "no_key": no_key(),
+            "first": [r.requirement for r in rows[:3]],  # enough for her to see it is her form
+            "minutes": minutes_for(waiting),
             "suggestions": suggestions,
             "pinned": pinned,
-            "extra": ", ".join(n for n in pinned if n not in {policy.number for policy, _ in suggestions}),
+            "extra": ", ".join(n for n in pinned if n not in {policy.number for policy, _, _ in suggestions}),
+            "guide": guide,
+            "scopes": [(key, name, len(ids), minutes_for(len(ids))) for key, name, ids in scopes(document_id)] if guide else [],
             "total": len(rows),
             "started": started,
         })
 
     @app.post("/reviews/{document_id}/pins")
-    def save_pins(document_id: str, numbers: list[str] = Form([]), more: str = Form("")):
+    def save_pins(document_id: str, numbers: list[str] = Form([]), more: str = Form(""), scope: str = Form("")):
         wanted = [*numbers, *(n.strip() for n in more.split(",") if n.strip())]
         missing = PinnedPolicies(store, wanted).missing()
         if missing:
             note = url_quote(f"Not in the library: {', '.join(missing)}. Nothing was changed.")
             return RedirectResponse(f"/reviews/{document_id}/pins?note={note}", 303)
         store.save_pins(document_id, dict.fromkeys(wanted))
-        runs.start(document_id)
+        chosen = {key: ids for key, _, ids in scopes(document_id)} if store.guide(document_id) else {}
+        runs.start(document_id, only=chosen.get(scope))  # a Guide runs the part she chose; a form runs whole
         return RedirectResponse(f"/reviews/{document_id}", 303)
 
     @app.get("/reviews/{document_id}")
@@ -257,8 +362,13 @@ def create_app(
         ids = [r.requirement.id for r in shown]
         at = ids.index(current.requirement.id) if current and current.requirement.id in ids else -1
         counts = Counter(r.key for r in rows) | Counter(todo=sum(not r.decided for r in rows), all=len(rows))
+        guide = store.guide(document_id)
+        asks = current.requirement if current and not guide else None
         return pages.TemplateResponse(request, "review.html", {
             "document": store.document(document_id),
+            "guide": guide,
+            "source": traced(asks) if asks else None,  # the Guide page a form question cites
+            "earlier": earlier_decision(guide, current.requirement) if current else None,
             "rows": shown,
             "current": current,
             "previous": ids[at - 1] if at > 0 else None,
@@ -322,6 +432,7 @@ def create_app(
             "total": len(rows),
             "decided": sum(r.decided for r in rows),
             "gaps": sum(r.decided and r.verdict is not Verdict.MET for r in rows),
+            "todo": to_do(store, rows),
         })
 
     @app.get("/reviews/{document_id}/export.csv")
@@ -341,8 +452,9 @@ def asset(folder: Path, name: str) -> str:
     return f"/static/{name}?v={int((folder / name).stat().st_mtime)}"
 
 
-def back_home(note: str) -> RedirectResponse:
-    return RedirectResponse(f"/?note={url_quote(note)}", 303)
+def refuse(reason: str) -> RedirectResponse:
+    """Back to the home page, with the reason shown where the file was dropped."""
+    return RedirectResponse(f"/?refused={url_quote(reason)}", 303)
 
 
 def save_upload(upload: UploadFile, folder: Path) -> Path:
@@ -394,16 +506,38 @@ def predates_notice(store: Store, rows: list[Row]) -> str | None:
     return f"{name} cites {', '.join(sorted(cited))} and not {letter}. It may predate the letter, so expect gaps."
 
 
+def action_of(store: Store, row: Row) -> tuple[str, str]:
+    """What a decided row asks of the policy owners, and of which policy: ("update", "GG.1503").
+
+    Not found is something to write; partly found, something to update in the policy that gave the
+    evidence; a conflict, something to fix in the policy that contradicts. Nothing for an undecided row.
+    """
+    if not row.decided or row.verdict is Verdict.MET:
+        return "", ""
+    action = ACTIONS[row.verdict]
+    claims = row.finding.claims if row.finding and action != "write" else ()
+    cited = Counter(c.document_id for claim in claims for c in ((claim.conflict or claim.evidence) if action == "fix" else claim.evidence,) if c)
+    document = store.document(cited.most_common(1)[0][0]) if cited else None
+    return action, (document.policy.number if document and document.policy else "")
+
+
+def to_do(store: Store, rows: list[Row]) -> list[tuple[str, str, int]]:
+    """The flag list summed up: (action, policy, how many rows), updates first, then fixes, then what to write."""
+    counts = Counter(action_of(store, row) for row in rows)
+    order = {"update": 0, "fix": 1, "write": 2}
+    return sorted(((action, policy, count) for (action, policy), count in counts.items() if action), key=lambda item: (order[item[0]], -item[2], item[1]))
+
+
 def gap_list(store: Store, rows: list[Row]) -> str:
     """Every decided row that is not fully evidenced, one line per claim. Undecided rows are listed as such."""
     out = io.StringIO()
     sheet = csv.writer(out)
-    sheet.writerow(["question", "requirement", "decided", "verdict", "claim", "claim state", "source", "quote", "note"])
+    sheet.writerow(["question", "requirement", "decided", "verdict", "action", "policy", "claim", "claim state", "source", "quote", "note"])
     for row in rows:
         if row.decided and row.verdict is Verdict.MET:
             continue
         note = row.decisions[-1].note if row.decided else ""
-        head = [row.requirement.label, row.requirement.text, "yes" if row.decided else "no", row.status]
+        head = [row.requirement.label, row.requirement.text, "yes" if row.decided else "no", row.status, *action_of(store, row)]
         for claim in row.finding.claims if row.finding else ():
             proof = claim.evidence or claim.conflict
             state = "found" if claim.evidence else "conflict" if claim.conflict else "not found"

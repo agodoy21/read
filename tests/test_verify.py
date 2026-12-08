@@ -1,5 +1,5 @@
+from readily.core.verify import QuoteVerifier, find_ignoring_layout
 from readily.domain import Citation, Document
-from readily.verify import QuoteVerifier, find_ignoring_layout
 
 PAGE = "Policies regard ing APL 25 -008 state that\nthe plan shall respond to retro-\nspective requests within 14 days."
 

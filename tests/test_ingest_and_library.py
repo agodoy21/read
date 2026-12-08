@@ -2,10 +2,10 @@ from datetime import date
 
 from conftest import HOSPICE_PAGE, policy
 
+from readily.core.ingest import Sectioner, read_policy_header
+from readily.core.library import Added
+from readily.core.search import KeywordRetriever
 from readily.domain import Document
-from readily.ingest import Sectioner, read_policy_header
-from readily.library import Added
-from readily.search import KeywordRetriever
 
 LABELLED = """Page 1 of 18
 

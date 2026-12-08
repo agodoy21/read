@@ -23,11 +23,27 @@
 
 <section class="card">
   <header class="card-head">
+    <div class="grow">
+      <h2><a href="/guides">Guides and letters</a></h2>
+      <p class="meta">What DHCS requires · {{ guides.guides }} loaded{% if guides.plan %} · {{ guides.plan }} obligations on the plan{% endif %}{% if guides.todo %} · {{ guides.todo }} to write or update{% endif %}</p>
+    </div>
+    <a class="button" href="/guides">Browse</a>
+    <form method="post" action="/guides" enctype="multipart/form-data">
+      <label class="button">{{ icon('upload') }} Add a guide
+        <input type="file" name="file" accept="application/pdf" data-send hidden>
+      </label>
+    </form>
+  </header>
+</section>
+
+<section class="card">
+  <header class="card-head">
     <div>
       <h2>Start a review</h2>
-      <p class="meta">Each question is checked against the policies. You decide every row.</p>
+      <p class="meta">What DHCS asks · Each question is checked against the policies. You decide every row.</p>
     </div>
   </header>
+  {% if refused %}<p class="note warn refused" role="alert">{{ refused }}</p>{% endif %}
   <form method="post" action="/reviews" enctype="multipart/form-data" class="drop">
     <input type="file" name="file" accept="application/pdf" data-send aria-label="Submission Review Form">
     <span class="drop-icon">{{ icon('upload') }}</span>

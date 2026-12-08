@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% block title %}Pin a policy · {{ document.name }} · Readily{% endblock %}
+{% block icon %}{{ icon('library') }}{% endblock %}
+{% block heading %}Which policy do you expect the answers in?{% endblock %}
+{% block sub %}A pinned policy is read in full for every question. The rest of the library is still searched.{% endblock %}
+{% block crumbs %}<a href="/">reviews</a> / {% if guide %}<a href="/guides">guides</a> / <a href="/guides/{{ document.id }}">{{ guide.short_name }}</a> / <b>check against policies</b>{% else %}<a href="/reviews/{{ document.id }}">{{ document.name }}</a> / <b>pin a policy</b>{% endif %}{% endblock %}
+{% block main %}
+{% if note %}<p class="note warn">{{ note }}</p>{% endif %}
+{% if no_key %}<p class="note warn">{{ no_key }}</p>{% endif %}
+{% if not started and not guide %}
+<section class="card">
+  <header class="card-head">
+    <div>
+      <h2>{{ total }} questions read from {{ document.pages|length }} {{ 'page' if document.pages|length == 1 else 'pages' }}</h2>
+      <p class="meta">Check these are your form's questions. Nothing has been sent to a model yet. A run takes about {{ minutes }} {{ 'minute' if minutes == 1 else 'minutes' }}.</p>
+    </div>
+    <a class="button" href="/">Not your form? Go back</a>
+  </header>
+  <div class="table">
+    {% for requirement in first %}
+    <div class="table-row read"><b>{{ requirement.label }}</b><span>{{ requirement.text }}</span></div>
+    {% endfor %}
+    {% if total > first|length %}<p class="empty">and {{ total - first|length }} more</p>{% endif %}
+  </div>
+</section>
+{% endif %}
+<form method="post" class="card">
+  {% if scopes %}
+  <header class="card-head">
+    <div>
+      <h2>How much of the Guide to check</h2>
+      <p class="meta">Each obligation on the plan is checked against the policies. What you leave out stays "Not run yet" and can be run later.</p>
+    </div>
+  </header>
+  <div class="table">
+    {% for key, name, count, minutes in scopes %}
+    <label class="table-row pick">
+      <span class="name"><input type="radio" name="scope" value="{{ key }}" {{ 'checked' if loop.first }}> <b>{{ count }}</b> <span class="meta">{{ name }}</span></span>
+      <span class="meta">about {{ minutes }} {{ 'minute' if minutes == 1 else 'minutes' }}</span>
+    </label>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <div class="table">
+    <div class="table-head"><span>Policy to read in full</span><span>Why it is suggested</span></div>
+    {% for policy, why, count in suggestions %}
+    <label class="table-row pick">
+      <span class="name">
+        <input type="checkbox" name="numbers" value="{{ policy.number }}" {{ 'checked' if policy.number in pinned }}>
+        <b>{{ policy.number }}</b> <span class="meta">{{ policy.title }}</span>
+      </span>
+      <span class="meta">{{ why }}</span>
+    </label>
+    {% else %}
+    <p class="empty">Search found no likely policy. Name one below, or go on without.</p>
+    {% endfor %}
+  </div>
+  <div class="card-foot">
+    <input name="more" value="{{ extra }}" placeholder="Other policy numbers, separated by commas" autocomplete="off">
+    <button class="primary">{{ 'Check these against the policies' if scopes else 'Save and run what is left' if started else 'Start the review' }}</button>
+  </div>
+</form>
+<p class="meta">
+  Why pin: a sentence two pages on, or one written in different words, is in front of the model even when search would miss it.
+  It costs more per question, because the whole policy is sent each time. Untick everything to search only.
+  {% if started %}A change applies to rows assessed from now on.{% endif %}
+</p>
+{% endblock %}

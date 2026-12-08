@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% block title %}Guides and letters · Readily{% endblock %}
+{% block icon %}{{ icon('library') }}{% endblock %}
+{% block heading %}Guides and letters{% endblock %}
+{% block sub %}What DHCS requires. Each is read into obligations, and each obligation is tied to its sentence and page.{% endblock %}
+{% block actions %}
+  <form method="post" action="/guides" enctype="multipart/form-data">
+    <label class="button">{{ icon('upload') }} Add a guide or letter
+      <input type="file" name="file" accept="application/pdf" data-send hidden>
+    </label>
+  </form>
+{% endblock %}
+{% block crumbs %}<a href="/">reviews</a> / <b>guides</b>{% endblock %}
+{% block main %}
+{% if refused %}<p class="note warn" role="alert">{{ refused }}</p>{% endif %}
+<section class="card">
+  <div class="table">
+    <div class="table-head guide-row"><span>Title</span><span>Edition</span><span>Pages</span><span>On the plan</span><span>Checked</span><span>To write or update</span></div>
+    {% for guide, document, numbers, newer in rows %}
+    <a class="table-row guide-row" href="/guides/{{ guide.document_id }}">
+      <span><b>{{ guide.title }}</b>{% if newer %} <span class="state">Replaced by {{ newer.edition }}</span>{% endif %}</span>
+      <span class="meta">{{ guide.edition }}</span>
+      <span class="meta">{{ document.pages|length }}</span>
+      {% if numbers %}
+      <span>{{ numbers.plan }}</span><span class="meta">{{ numbers.checked }}</span>
+      <span>{% if numbers.todo %}<span class="state partial">{{ numbers.todo }}</span>{% else %}<span class="meta">none yet</span>{% endif %}</span>
+      {% else %}
+      <span class="meta">not read yet</span><span></span><span></span>
+      {% endif %}
+    </a>
+    {% else %}
+    <p class="empty">No guides yet. Add a DHCS Policy Guide or an All Plan Letter with the button above.</p>
+    {% endfor %}
+  </div>
+</section>
+{% if replaced %}<p class="meta"><a href="/guides">Hide replaced editions</a></p>
+{% elif hidden %}<p class="meta">{{ hidden }} replaced {{ 'edition is' if hidden == 1 else 'editions are' }} kept and not listed. <a href="?replaced=1">Show</a></p>{% endif %}
+{% endblock %}

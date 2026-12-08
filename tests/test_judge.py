@@ -2,9 +2,10 @@
 
 from conftest import FakeModel
 
+from readily.core.verify import QuoteVerifier
 from readily.domain import Citation, Claim, Finding, Requirement, Verdict
-from readily.judge import ModelJudge, Opinion, describe
-from readily.verify import QuoteVerifier
+from readily.infra.codec import decode, schema
+from readily.measure.judge import ModelJudge, Opinion, Ruling, describe
 
 QUESTION = Requirement("req-1", "Does the P&P state hospice is provided on election, within 24 hours?", "plan", Citation("form", 1, "q"))
 
@@ -37,11 +38,16 @@ def test_too_strict_counts_only_when_the_missed_passage_is_on_the_page(store, ho
     assert opinion.outcome == "agree" and "not on the page" in opinion.reason and opinion.missed is None
 
 
-def test_too_generous_needs_no_quote_and_an_unknown_outcome_is_an_error(store, hospice):
+def test_too_generous_needs_no_quote(store, hospice):
     opinion, _ = judge_with(store, hospice, Opinion("too_generous", "Claim 1's quote says nothing about election."))
     assert opinion.outcome == "too_generous"
+
+
+def test_the_reply_schema_allows_only_the_three_rulings():
+    assert schema(Opinion)["properties"]["outcome"] == {"type": "string", "enum": ["agree", "too_generous", "too_strict"]}
+    assert decode(Opinion, {"outcome": "too_strict", "reason": ""}).outcome is Ruling.TOO_STRICT
     try:
-        judge_with(store, hospice, Opinion("maybe", ""))
+        decode(Opinion, {"outcome": "maybe", "reason": ""})
     except ValueError as error:
         assert "maybe" in str(error)
     else:

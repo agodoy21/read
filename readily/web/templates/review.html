@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block title %}{{ document.name }} · Readily{% endblock %}
+{% block title %}{{ guide.title if guide else document.name }} · Readily{% endblock %}
 {% from "icons.html" import icon %}
 {% block body_class %}wide{% endblock %}
 {% block icon %}{{ icon('review') }}{% endblock %}
-{% block heading %}{{ document.name }}{% endblock %}
+{% block heading %}{{ guide.title if guide else document.name }}{% endblock %}
 {% block sub %}<span class="progress">{{ read }} of {{ total }} read{% if running %} · working…{% endif %}</span> ·
   <a href="/reviews/{{ document.id }}/pins">{% if pinned %}Read in full: {{ pinned|join(', ') }}{% else %}No policy pinned{% endif %}</a>{% endblock %}
 {% block actions %}
@@ -12,7 +12,7 @@
   {% endif %}
   <a class="button" href="/reviews/{{ document.id }}/export">{{ icon('export') }} Export</a>
 {% endblock %}
-{% block crumbs %}<a href="/">reviews</a> / <b>{{ document.name }}</b>{% endblock %}
+{% block crumbs %}<a href="/">reviews</a> / {% if guide %}<a href="/guides">guides</a> / <a href="/guides/{{ document.id }}">{{ guide.short_name }}</a> / <b>check against policies</b>{% else %}<b>{{ document.name }}</b>{% endif %}{% endblock %}
 {% block main %}
 {% if notice %}<p class="note warn">{{ notice }}</p>{% endif %}
 {% if blocked %}<p class="note warn">{{ blocked }}</p>{% endif %}
@@ -24,7 +24,7 @@
 </nav>
 
 <div class="split">
-  <ol class="rows">
+  <ol class="rows {{ 'long' if guide }}">
     {% for row in rows %}
     <li class="{{ 'here' if current and row.requirement.id == current.requirement.id }}">
       <a href="?filter={{ filter }}&row={{ row.requirement.id }}">
@@ -45,7 +45,26 @@
     {% set r = current.requirement %}
     <h2>{{ r.label }} <span class="state {{ current.key }}">{{ current.status }}</span></h2>
     <p class="requirement">{{ r.text }}</p>
-    {% if r.reference %}<p class="quiet">Reference: {{ r.reference }}</p>{% endif %}
+    {% if guide %}
+    <blockquote class="near">“{{ r.source.quote }}”
+      <footer>{{ guide.short_name }}, page {{ r.source.page }} ·
+        <a href="/documents/{{ r.source.document_id }}/pages/{{ r.source.page }}?quote={{ r.source.quote|urlencode }}" target="page">Open</a></footer>
+    </blockquote>
+    {% elif r.reference %}
+    <p class="trace"><b>Asks about:</b> {{ r.reference }}
+      {% if source %}
+        {% set from, page, read = source %}
+        · <a href="/documents/{{ from.document_id }}/pages/{{ page }}" target="page">open the page</a>
+        · <a href="/guides/{{ from.document_id }}?filter=everyone#p{{ page }}">{{ read|length }} {{ 'obligation was' if read|length == 1 else 'obligations were' }} read from this page</a>
+        {% if read %}<br>What you found there:
+          {% for o in read %}<a href="/reviews/{{ from.document_id }}?filter=all&row={{ o.requirement.id }}">{{ o.requirement.label }}</a>
+            <span class="state {{ o.key }}">{{ o.status }}</span>{% if o.decided %} decided{% endif %}{{ ' · ' if not loop.last }}{% endfor %}
+        {% endif %}
+      {% else %}
+        · <span class="quiet">This source is not loaded. <a href="/guides">Add it under Guides</a> to see where each question comes from.</span>
+      {% endif %}
+    </p>
+    {% endif %}
 
     {% if current.error %}
       <p class="note warn">Could not assess this row: {{ current.error }}. This is not a "not found". Press Run to try again.</p>
@@ -66,6 +85,15 @@
             <a href="/documents/{{ c.document_id }}/pages/{{ c.page }}?quote={{ c.quote|urlencode }}" target="page">Open</a></footer>
         </blockquote>
         {% endfor %}
+        {% if claim.closest %}
+        {% set near = claim.closest %}
+        <blockquote class="near">
+          “{{ near.sentence.quote }}”
+          <footer>Closest statement, {{ (near.chance * 100)|round|int }}% likely · {{ cite(near.sentence) }} ·
+            <a href="/documents/{{ near.sentence.document_id }}/pages/{{ near.sentence.page }}?quote={{ near.sentence.quote|urlencode }}" target="page">Open</a>
+            {% if near.why %}<br>Not accepted because: {{ near.why }}{% endif %}</footer>
+        </blockquote>
+        {% endif %}
       </li>
       {% endfor %}
     </ol>
@@ -94,6 +122,9 @@
     </form>
     {% endfor %}
 
+    {% if earlier %}
+    <p class="note">In the {{ earlier[0] }} edition you decided this same sentence as <b>{{ verdicts[earlier[1]] }}</b>. It is shown, not copied: today's policies have to earn it.</p>
+    {% endif %}
     <form method="post" action="/reviews/{{ document.id }}/rows/{{ r.id }}/decision" class="decide">
       <input type="hidden" name="filter" value="{{ filter }}">
       <input name="note" placeholder="Note (optional)">

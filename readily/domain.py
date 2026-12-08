@@ -59,10 +59,40 @@ class Requirement:
 
 
 @dataclass(frozen=True)
+class Guide:
+    """A regulator's Guide or letter on file. Its Document holds the pages; this holds what it is called."""
+
+    document_id: str
+    title: str  # as printed on its first page
+    edition: str  # "January 2026", or the day it was added when the first page does not say
+    short_name: str  # "APL 25-008" for a letter, else the title; what a form's reference is matched on
+    replaces: str | None = None  # the Guide this one took over from
+
+
+@dataclass(frozen=True)
+class Tags:
+    """What a decision model said about one policy sentence when it was loaded. Each is a chance from 0 to 1."""
+
+    commits: float  # the plan undertakes to do something
+    measures: float  # sets a number, a deadline or a frequency
+    provider: float  # a duty on a provider, not on the plan
+
+
+@dataclass(frozen=True)
+class Closest:
+    """The policy sentence most likely to state an unproven claim. It proves nothing; it is for a person to look at."""
+
+    sentence: Citation
+    chance: float  # from 0 to 1, as a decision model rated it
+    why: str = ""  # why a second look still did not accept it
+
+
+@dataclass(frozen=True)
 class Claim:
     text: str
     evidence: Citation | None  # None means nothing was proven
     conflict: Citation | None = None  # policy text that cannot be true together with this claim
+    closest: Closest | None = None  # set only while `evidence` is None; the verdict never reads it
 
 
 @dataclass(frozen=True)

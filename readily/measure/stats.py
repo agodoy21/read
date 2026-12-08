@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from readily.core.verify import QuoteVerifier
 from readily.domain import Finding, Verdict
-from readily.verify import QuoteVerifier
 
 NAMES = {
     Verdict.MET: "evidence found",
@@ -37,6 +37,7 @@ class Summary:
     quotes_found_again: int  # proven quotes located on their page a second time; should equal `quotes`
     sources: tuple[tuple[str, int], ...]  # (policy number, quotes taken from it), most used first
     term_questions: int
+    closest: int = 0  # unproven claims that carry a closest sentence for a person to look at
 
     @property
     def assessed(self) -> int:
@@ -62,6 +63,7 @@ def summarise(
         quotes_found_again=sum(1 for citation in quotes if verifier.locate(citation)),
         sources=tuple(sources.most_common()),
         term_questions=sum(len(f.term_questions) for f in done),
+        closest=sum(1 for claim in claims if claim.closest),
     )
 
 
@@ -82,6 +84,8 @@ def render(summary: Summary, title: str, changed: list[str] | None = None, since
         "evidence comes from: " + ("   ".join(f"{number} {count}" for number, count in summary.sources[:6]) or "nothing yet"),
         f"term questions raised {summary.term_questions}",
     ]
+    if summary.closest:
+        lines.append(f"unproven claims with a closest sentence to look at {summary.closest}")
     if changed is not None:
         lines += ["", f"since the last run{since}: " + ("no answer changed" if not changed else f"{len(changed)} changed")]
         lines += [f"  {line}" for line in changed]

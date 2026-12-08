@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections import Counter
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from readily import prompts
+from readily.core.ingest import Sectioner
+from readily.core.model import LanguageModel, ModelError
+from readily.core.verify import QuoteVerifier, squash
 from readily.domain import Citation, Document, Passage, Requirement
-from readily.ingest import Sectioner
-from readily.model import LanguageModel, ModelError
-from readily.verify import QuoteVerifier, squash
 
 _OBLIGING = re.compile(r"\b(must|shall|required to|may not)\b", re.I)
 _SENTENCE_END = re.compile(r"(?<=[.;!?])\s+(?=[A-Z(])")
@@ -78,7 +79,7 @@ class GuideExtractor:
     def requirements(self, document: Document) -> Extraction:
         passages = self._sectioner.passages(document)
         with ThreadPoolExecutor(self._workers) as pool:  # passages are independent; order is kept
-            sections = tuple(pool.map(self._read_or_report, passages))
+            sections = _placed(pool.map(self._read_or_report, passages))
         return Extraction(sections, unclaimed=obliging_sentences_outside(sections, passages))
 
     def _read_or_report(self, passage: Passage) -> SectionResult:
@@ -96,7 +97,7 @@ class GuideExtractor:
                 passage.section, passage.page, "(Updated" in passage.text, tuple(requirements), none_because
             )
 
-        if _mostly_table(passage.text):
+        if mostly_table(passage.text):
             return result((), TABLE)
         draft = self._model.ask(prompts.extract(passage), DraftSection)
         if not draft.obligations:
@@ -112,6 +113,24 @@ class GuideExtractor:
         return result(proven, None if proven else UNVERIFIED)
 
 
+def _placed(sections: Iterable[SectionResult]) -> tuple[SectionResult, ...]:
+    """Name each obligation by where it sits: "p47·2" is the second one read from page 47."""
+    seen: Counter[int] = Counter()
+    placed = []
+    for section in sections:
+        named = []
+        for requirement in section.requirements:
+            seen[requirement.source.page] += 1
+            named.append(replace(requirement, label=f"p{requirement.source.page}·{seen[requirement.source.page]}"))
+        placed.append(replace(section, requirements=tuple(named)))
+    return tuple(placed)
+
+
+def obliging(text: str) -> list[str]:
+    """The sentences of a text that say must, shall, required to or may not."""
+    return [sentence for sentence in _SENTENCE_END.split(" ".join(text.split())) if _OBLIGING.search(sentence)]
+
+
 def obliging_sentences_outside(sections: Iterable[SectionResult], passages: Iterable[Passage]) -> tuple[Citation, ...]:
     """Every "must / shall / required" sentence that no extracted requirement quotes.
 
@@ -120,10 +139,10 @@ def obliging_sentences_outside(sections: Iterable[SectionResult], passages: Iter
     quoted = [squash(r.source.quote) for section in sections for r in section.requirements]
     missed = []
     for passage in passages:
-        if _mostly_table(passage.text):
+        if mostly_table(passage.text):
             continue
-        for sentence in _SENTENCE_END.split(" ".join(passage.text.split())):
-            if _OBLIGING.search(sentence) and not _overlaps(squash(sentence), quoted):
+        for sentence in obliging(passage.text):
+            if not _overlaps(squash(sentence), quoted):
                 missed.append(Citation(passage.document_id, passage.page, sentence))
     return tuple(missed)
 
@@ -132,7 +151,7 @@ def _overlaps(sentence: str, quotes: list[str]) -> bool:
     return any(sentence in quote or quote in sentence for quote in quotes)
 
 
-def _mostly_table(text: str) -> bool:
+def mostly_table(text: str) -> bool:
     words = text.split()
     return len(words) >= 40 and sum(len(word) <= 2 for word in words) > len(words) / 2
 

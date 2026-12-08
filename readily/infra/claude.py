@@ -1,40 +1,27 @@
-"""The one place a language model is named.
-
-Everything else depends on the `LanguageModel` interface, so tests use a fake and the
-vendor can change without touching the rest.
-"""
+"""Claude, through the Anthropic API: the writing model. The only file that names this vendor."""
 
 from __future__ import annotations
 
 import json
-from typing import Protocol, TypeVar
+from typing import TypeVar
 
 import anthropic
 
-from readily.codec import decode, schema
+from readily.core.model import ModelError
+from readily.infra.codec import decode, schema
 
 T = TypeVar("T")
 
 
-class LanguageModel(Protocol):
-    name: str  # recorded on every finding it produces
-
-    def ask(self, prompt: str, answer: type[T]) -> T:
-        """Return the model's reply parsed into `answer`. Raises if it does not fit."""
-
-
-class ModelError(Exception):
-    """The model could not give a usable reply. The message says why and what to do."""
-
-
 class ClaudeModel:
-    """Claude through the Anthropic API.
+    """A `LanguageModel`.
 
     The reply is constrained to the answer's JSON Schema, so it always parses. Credentials
-    come from the environment (ANTHROPIC_API_KEY); nothing is read from code.
+    come from the environment (ANTHROPIC_API_KEY). Which model and what effort come from
+    `readily.config`, through the constructor.
     """
 
-    def __init__(self, name: str = "claude-opus-5-5", effort: str = "high", max_tokens: int = 16000):
+    def __init__(self, name: str, effort: str, max_tokens: int = 16000):
         self.name = name
         self._effort = effort
         self._max_tokens = max_tokens
@@ -65,11 +52,3 @@ class ClaudeModel:
             raise ModelError("the reply was cut off; raise max_tokens")
         text = next(block.text for block in response.content if block.type == "text")
         return decode(answer, json.loads(text))
-
-
-def parse_reply(reply: str, answer: type[T]) -> T:
-    """Parse a JSON reply that may be wrapped in prose. For clients without schema-constrained output."""
-    start, end = reply.find("{"), reply.rfind("}")
-    if start < 0 or end < start:
-        raise ValueError("the reply contains no JSON object")
-    return decode(answer, json.loads(reply[start : end + 1]))

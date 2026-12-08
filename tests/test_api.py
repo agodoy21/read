@@ -1,12 +1,18 @@
 """The web pages, driven through the invented demo review. No real model, no real files."""
 
+import threading
 import time
+from urllib.parse import unquote
 
 import pytest
+from conftest import tiny_pdf
 from fastapi.testclient import TestClient
 
-from readily.api import NO_KEY, create_app, split_at
+from readily.core.sources import QuestionnaireParser
 from readily.demo import FORM_ID, seed
+from readily.domain import Document
+from readily.infra.store import Store
+from readily.web.app import NO_KEY, NO_POLICIES, Runs, create_app, split_at
 
 
 class FailingReview:
@@ -120,3 +126,74 @@ def test_a_pinned_policy_is_saved_and_shown_and_an_unknown_one_is_refused(client
     client.post(f"/reviews/{FORM_ID}/pins", data={"numbers": "EX.100", "more": "EX.200, EX.200"})
     assert store.pins(FORM_ID) == ["EX.100", "EX.200"]
     assert "Read in full: EX.100, EX.200" in client.get(f"/reviews/{FORM_ID}").text
+
+
+FORM = tuple(
+    f"{n}. Does the P&P state that requirement number {n} is met in full by the plan?\n(Reference: APL 25-008, page {n})\n Yes   No\nCitation:\n"
+    for n in range(1, 7)
+)
+
+
+def upload(client: TestClient, name: str, body: bytes) -> str:
+    """Where the upload sends her, in plain words."""
+    return unquote(client.post("/reviews", files={"file": (name, body, "application/pdf")}).headers["location"])
+
+
+def test_a_file_that_is_not_a_form_is_refused_with_a_reason_and_nothing_is_kept(client, store, tmp_path):
+    before = len(store.reviews())
+    assert upload(client, "notes.txt", b"hello") == "/?refused=notes.txt: This is not a PDF."
+    assert upload(client, "prose.pdf", tiny_pdf("Nothing is asked here. " * 20)).startswith("/?refused=prose.pdf: No questions found.")
+    policy = "Policy: GG.1503\nTitle: Hospice\nDepartment: Medical\n" + "The plan shall provide hospice. " * 10
+    assert upload(client, "GG.1503.pdf", tiny_pdf(policy)) == "/?refused=GG.1503.pdf: This is policy GG.1503. Add it under Policies instead."
+    assert len(store.reviews()) == before and not (tmp_path / "forms").exists()
+    assert "This is not a PDF." in client.get("/?refused=notes.txt: This is not a PDF.").text
+
+
+def test_a_form_becomes_a_review_and_she_sees_what_was_read_before_it_runs(client, store, tmp_path):
+    before = len(store.reviews())
+    where = upload(client, "form.pdf", tiny_pdf(*FORM))
+    assert where.startswith("/reviews/") and where.endswith("/pins")
+    assert (tmp_path / "forms" / "form.pdf").exists() and len(store.reviews()) == before + 1
+    page = client.get(where).text
+    assert "6 questions read from 6 pages" in page and "requirement number 1 is met" in page and "and 3 more" in page
+    assert "about 1 minute" in page
+    assert upload(client, "form.pdf", tiny_pdf(*FORM)) == where and len(store.reviews()) == before + 1  # the same file opens the same review
+
+
+def test_a_form_is_not_taken_before_any_policy_is_loaded(tmp_path):
+    empty = TestClient(create_app(Store(), data=tmp_path), follow_redirects=False)
+    assert upload(empty, "form.pdf", tiny_pdf(*FORM)) == f"/?refused={NO_POLICIES}"
+
+
+class SlowReview:
+    """Counts how many questions are being assessed at once. The second one fails."""
+
+    def __init__(self):
+        self.now = self.most = 0
+        self._lock = threading.Lock()
+
+    def finding_for(self, requirement):
+        with self._lock:
+            self.now += 1
+            self.most = max(self.most, self.now)
+        time.sleep(0.05)
+        with self._lock:
+            self.now -= 1
+        if requirement.label == "Q2":
+            raise RuntimeError("model down")
+
+
+def test_a_run_assesses_several_questions_at_once_and_one_failure_stops_none(store):
+    form = Document("form", "form.pdf", FORM)
+    extraction = QuestionnaireParser().requirements(form)
+    store.save_extraction(form.id, extraction)
+    review = SlowReview()
+    runs = Runs(store, lambda document_id: review, workers=4)
+    runs.start(form.id)
+    for _ in range(100):
+        if not runs.running(form.id):
+            break
+        time.sleep(0.02)
+    assert review.most > 1 and not runs.running(form.id)
+    failed = {r.label for r in extraction.requirements if runs.error(r.id)}
+    assert failed == {"Q2"} and runs.error(extraction.requirements[1].id) == "model down"

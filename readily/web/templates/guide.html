@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% block title %}{{ guide.title }} · Readily{% endblock %}
+{% block body_class %}wide{% endblock %}
+{% block icon %}{{ icon('page') }}{% endblock %}
+{% block heading %}{{ guide.title }}{% endblock %}
+{% block sub %}{{ guide.edition }} · {{ document.pages|length }} pages{% if older %} · replaces the <a href="/guides/{{ older.document_id }}">{{ older.edition }}</a> edition{% endif %}{% endblock %}
+{% block actions %}
+  {% if read and numbers.plan %}
+  <a class="button primary" href="/reviews/{{ guide.document_id }}{{ '' if numbers.checked else '/pins' }}">Check against policies</a>
+  {% endif %}
+  <a class="button" href="/documents/{{ guide.document_id }}/file" target="_blank">Open the PDF</a>
+{% endblock %}
+{% block crumbs %}<a href="/">reviews</a> / <a href="/guides">guides</a> / <b>{{ guide.short_name }}</b>{% endblock %}
+{% block main %}
+{% if newer %}<p class="note warn">This edition was replaced by <a href="/guides/{{ newer.document_id }}">{{ newer.edition }}</a>. It is kept so past citations still open.</p>{% endif %}
+{% if stopped %}<p class="note warn">{{ stopped }}</p>{% endif %}
+
+{% if not read %}
+<section class="card">
+  <header class="card-head">
+    <div>
+      <h2>{{ 'Reading ' ~ passages ~ ' passages…' if reading else 'Not read yet' }}</h2>
+      <p class="meta">{% if reading %}Each passage is read for obligations, and every quote is checked against its page. This page refreshes by itself.
+        {% else %}{{ passages }} passages will be read for obligations. Nothing has been sent to a model yet.{% endif %}</p>
+    </div>
+    {% if not reading %}<form method="post" action="/guides/{{ guide.document_id }}/read"><button class="primary">Read this guide</button></form>{% endif %}
+  </header>
+</section>
+{% if no_key and not reading %}<p class="note warn">{{ no_key }}</p>{% endif %}
+{% if reading %}<script>setInterval(() => location.reload(), 4000);</script>{% endif %}
+
+{% else %}
+<p class="ledger">
+  <b>Every passage is accounted for.</b>
+  {{ ledger.passages }} passages: {{ ledger.with_obligations }} hold obligations, {{ ledger.with_none }} hold none and say why,
+  {{ ledger.tables }} {{ 'is a table' if ledger.tables == 1 else 'are tables' }}, {{ ledger.not_read }} could not be read.
+  {{ ledger.obliging }} sentences say must, shall or required: {{ ledger.obliging - ledger.unclaimed }} are inside an obligation, {{ ledger.unclaimed }} {{ 'is' if ledger.unclaimed == 1 else 'are' }} not.
+</p>
+
+<form method="get" class="search">
+  <input type="hidden" name="filter" value="{{ filter }}">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search obligations, such as: authorization 5 days" autocomplete="off">
+  <button>Search</button>
+  {% if q %}<a href="?filter={{ filter }}">Clear</a>{% endif %}
+</form>
+<nav class="chips">
+  {% for key, name, count in chips %}
+  <a class="chip {{ 'on' if key == filter }}" href="?filter={{ key }}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ name }} <b>{{ count }}</b></a>
+  {% endfor %}
+  {% for key, name, count in piles %}
+  <a class="chip pile {{ 'on' if key == filter }}" href="?filter={{ key }}">{{ name }} <b>{{ count }}</b></a>
+  {% endfor %}
+</nav>
+
+<div class="split">
+  <ol class="rows">
+    <li class="outline-head">{{ found }} {{ 'obligation' if found == 1 else 'obligations' }} shown</li>
+    {% if outline %}
+    <li class="{{ 'here' if not section }}"><a href="?filter={{ filter }}{% if q %}&q={{ q|urlencode }}{% endif %}">All sections</a></li>
+    {% endif %}
+    {% for heading, count, updated in outline %}
+    <li class="{{ 'here' if heading == section }}">
+      <a href="?filter={{ filter }}{% if q %}&q={{ q|urlencode }}{% endif %}&section={{ heading|urlencode }}">
+        <span class="grow">{{ (heading or 'Before the first heading')|capitalize }}</span>
+        {% if updated %}<span class="state partial">Updated</span>{% endif %}
+        <b>{{ count }}</b>
+      </a>
+    </li>
+    {% endfor %}
+    {% if filter == 'yourself' %}<li class="meta pad">What the tool could not vouch for. Each one opens on its page.</li>{% endif %}
+    {% if filter == 'nothing' %}<li class="meta pad">Passages the reader found no obligation in, with its reason. Open one to check.</li>{% endif %}
+  </ol>
+
+  <div>
+    {% if filter == 'yourself' and unclaimed %}
+    <section class="card passage">
+      <header class="sheet-head">{{ unclaimed|length }} {{ 'sentence says' if unclaimed|length == 1 else 'sentences say' }} must, shall or required and {{ 'sits' if unclaimed|length == 1 else 'sit' }} in no obligation</header>
+      {% for sentence in unclaimed %}
+      <article class="obligation">
+        <blockquote class="near">“{{ sentence.quote }}”
+          <footer>Page {{ sentence.page }} · <a href="/documents/{{ sentence.document_id }}/pages/{{ sentence.page }}?quote={{ sentence.quote|urlencode }}" target="page">Open page {{ sentence.page }}</a></footer>
+        </blockquote>
+      </article>
+      {% endfor %}
+    </section>
+    {% endif %}
+
+    {% for block, entries in shown %}
+    {% set s = block.section %}
+    <section class="card passage" id="p{{ s.page }}">
+      <header class="sheet-head">
+        <span>p {{ s.page }} · {{ (s.heading or 'Before the first heading')|capitalize }}</span>
+        {% if s.updated %}<span class="state partial">Updated</span>{% endif %}
+        <span class="grow"></span>
+        <span>{% if s.requirements %}{{ s.requirements|length }} {{ 'obligation' if s.requirements|length == 1 else 'obligations' }} read from this passage{% else %}none{% endif %}</span>
+      </header>
+      {% if not s.requirements %}<p class="reason">{{ s.none_because }}</p>{% endif %}
+      {% if block.parts %}
+      <details class="paragraph">
+        <summary>Show the paragraph</summary>
+        <pre class="page">{% for text, quoted in block.parts %}{% if quoted %}<mark>{{ text }}</mark>{% else %}{{ text }}{% endif %}{% endfor %}</pre>
+      </details>
+      {% else %}
+      <p class="reason"><a href="/documents/{{ guide.document_id }}/pages/{{ s.page }}" target="page">Open page {{ s.page }}</a></p>
+      {% endif %}
+      {% for e in entries %}
+      {% set r = e.requirement %}
+      <article class="obligation">
+        <p class="tagline">
+          <b>{{ r.label }}</b>
+          <span class="state">{{ r.actor }}</span>
+          {% if e.new %}<span class="state met">New since last edition</span>{% endif %}
+          {% if e.measured %}<span class="state">Number or deadline</span>{% endif %}
+        </p>
+        <p class="requirement">{{ r.text }}</p>
+        <blockquote>“{{ r.source.quote }}”
+          <footer><a href="/documents/{{ r.source.document_id }}/pages/{{ r.source.page }}?quote={{ r.source.quote|urlencode }}" target="page">Open page {{ r.source.page }}</a></footer>
+        </blockquote>
+        <p class="meta">
+          {% if e.row.verdict %}
+            {% set proof = e.row.finding.claims|selectattr('evidence')|list if e.row.finding else [] %}
+            Policies: <a href="/reviews/{{ guide.document_id }}?filter=all&row={{ r.id }}"><span class="state {{ e.row.key }}">{{ e.row.status }}</span></a>{% if proof %} · {{ cite(proof[0].evidence) }}{% endif %}{% if e.row.decided %} · decided{% endif %}
+          {% elif r.actor == 'plan' %}Policies: not checked yet{% endif %}
+          {% for form, question in e.asked %}
+            {{ '· Asked in:' if loop.first else ',' }} <a href="/reviews/{{ form.id }}?filter=all&row={{ question.id }}">{{ form.name }}, {{ question.label }}</a>
+          {% endfor %}
+        </p>
+      </article>
+      {% endfor %}
+    </section>
+    {% else %}
+    {% if not (filter == 'yourself' and unclaimed) %}<p class="card empty">Nothing here. Try another filter{{ ' or other words' if q }}.</p>{% endif %}
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

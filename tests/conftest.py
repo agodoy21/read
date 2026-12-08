@@ -4,10 +4,10 @@ from datetime import date
 
 import pytest
 
+from readily.core.ingest import Sectioner
+from readily.core.library import Library
 from readily.domain import Document, PolicyHeader
-from readily.ingest import Sectioner
-from readily.library import Library
-from readily.store import Store
+from readily.infra.store import Store
 
 HOSPICE_PAGE = """Page 1 of 2
 
@@ -66,3 +66,31 @@ def hospice(library: Library) -> Document:
     document = policy("GG.1503", HOSPICE_PAGE)
     library.add(document)
     return document
+
+
+def tiny_pdf(*pages: str) -> bytes:
+    """A real, minimal PDF holding these pages of plain text, for tests that need bytes a PDF reader accepts."""
+
+    def escaped(line: str) -> str:
+        return line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    kids = " ".join(f"{4 + 2 * index} 0 R" for index in range(len(pages)))
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    for index, page in enumerate(pages):
+        text = "BT /F1 10 Tf 12 TL 40 760 Td " + " ".join(f"({escaped(line)}) Tj T*" for line in page.split("\n")) + " ET"
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {5 + 2 * index} 0 R >>"
+        )
+        objects.append(f"<< /Length {len(text)} >>\nstream\n{text}\nendstream")
+
+    out, offsets = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n{body}\nendobj\n".encode("latin-1")
+    table = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode() + b"".join(f"{offset:010d} 00000 n \n".encode() for offset in offsets)
+    return out + f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n".encode()

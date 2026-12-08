@@ -9,12 +9,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from readily import prompts
+from readily.core.model import LanguageModel
+from readily.core.search import Glossary, Retriever
+from readily.core.verify import QuoteVerifier
 from readily.domain import Citation, Claim, Finding, Passage, Requirement, Verdict
-from readily.model import LanguageModel
-from readily.search import Glossary, Retriever
-from readily.verify import QuoteVerifier
+
+if TYPE_CHECKING:
+    from readily.core.decide import ClaimReviewer
 
 NEAR_MISS_CHARS = 400
 
@@ -48,6 +52,7 @@ class Assessor:
         per_claim: int = 4,
         max_passages: int = 16,
         pinned: Sequence[Passage] = (),
+        reviewers: Sequence[ClaimReviewer] = (),
     ):
         self._retriever = retriever
         self._model = model
@@ -56,6 +61,7 @@ class Assessor:
         self._per_claim = per_claim
         self._max_passages = max_passages
         self._pinned = tuple(pinned)  # read whole for every requirement; see PinnedPolicies
+        self._reviewers = tuple(reviewers)  # optional: each looks again at the claims of the first reading
 
     def assess(self, requirement: Requirement) -> Finding:
         texts = self._model.ask(prompts.split(requirement), DraftClaims).claims
@@ -73,6 +79,8 @@ class Assessor:
             for number, text in enumerate(texts, start=1)
             for answer in [answers.get(number, unanswered)]
         )
+        for reviewer in self._reviewers:
+            claims = reviewer.review(requirement, claims, passages)
         fully_proven = all(claim.evidence for claim in claims)
         return Finding(
             requirement_id=requirement.id,
@@ -81,7 +89,7 @@ class Assessor:
             rationale=draft.rationale,
             near_misses=() if fully_proven else tuple(_cite(p) for p in searched[:3]),
             term_questions=draft.term_questions,
-            produced_by=f"{self._model.name} / prompts {prompts.VERSION}",
+            produced_by=" / ".join([self._model.name, f"prompts {prompts.VERSION}", *(r.name for r in self._reviewers)]),
         )
 
     def _passages_for(self, queries: Sequence[str]) -> list[Passage]:

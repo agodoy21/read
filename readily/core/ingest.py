@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import re
 from collections.abc import Collection
 from datetime import date, datetime
@@ -22,16 +23,28 @@ _HEADING = re.compile(r"^\s*[IVX]{1,5}\.\s+([A-Z][A-Z0-9 ,&/'()\-]{3,}?)\s*$")
 # The parts of a policy that commit the plan to something. Only these are searched.
 POLICY_SECTIONS = ("PURPOSE", "POLICY", "PROCEDURE")
 
+_SENTENCE_END = re.compile(r"(?<=[.;?!])\s+(?=[A-Z0-9(\"“])")
+
+
+def sentences(text: str, shortest: int = 30) -> list[str]:
+    """A passage as sentences, in the policy's own words with the line breaks tidied. Fragments are dropped."""
+    parts = (part.strip() for part in _SENTENCE_END.split(" ".join(text.split())))
+    return [part for part in parts if len(part) >= shortest]
+
+
 class PdfLoader:
     def load(self, path: Path) -> Document:
-        """Hash the bytes, extract page text, and read the policy header if there is one."""
-        data = path.read_bytes()
-        pages = tuple(page.extract_text() or "" for page in PdfReader(path).pages)
+        """A PDF file as a Document."""
+        return self.read(path.name, path.read_bytes())
+
+    def read(self, name: str, data: bytes) -> Document:
+        """Hash the bytes, extract page text, and read the policy header if there is one. Touches no disk."""
+        pages = tuple(page.extract_text() or "" for page in PdfReader(io.BytesIO(data)).pages)
         return Document(
             id=hashlib.sha256(data).hexdigest(),
-            name=path.name,
+            name=name,
             pages=pages,
-            policy=read_policy_header(path.name, pages),
+            policy=read_policy_header(name, pages),
         )
 
 

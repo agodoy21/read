@@ -8,10 +8,14 @@ from __future__ import annotations
 
 import hashlib
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
+from readily.core.ingest import Sectioner
 from readily.domain import Document
-from readily.ingest import Sectioner
-from readily.store import Store
+from readily.infra.store import Store
+
+if TYPE_CHECKING:
+    from readily.core.tags import SentenceTagger
 
 
 class Added(StrEnum):
@@ -22,9 +26,10 @@ class Added(StrEnum):
 
 
 class Library:
-    def __init__(self, store: Store, sectioner: Sectioner):
+    def __init__(self, store: Store, sectioner: Sectioner, tagger: SentenceTagger | None = None):
         self._store = store
         self._sectioner = sectioner
+        self._tagger = tagger  # optional: tags each new sentence once, as the policy is loaded
 
     def add(self, policy: Document) -> Added:
         if policy.policy is None:
@@ -40,7 +45,10 @@ class Library:
         if current is not None:
             self._store.retire(current.id)
         self._store.save_document(policy, current=True)
-        self._store.index_passages(self._sectioner.passages(policy))
+        passages = self._sectioner.passages(policy)
+        self._store.index_passages(passages)
+        if self._tagger:
+            self._tagger.tag(passages)
         return Added.NEW if current is None else Added.REVISION
 
     def current(self) -> list[Document]:

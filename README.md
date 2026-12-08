@@ -11,7 +11,7 @@ It is built for someone who would rather be slow than wrong: **the tool never st
 | Status | Working prototype. The form check runs end to end from the command line and the web pages. Guide extraction runs from the command line |
 | Stack | Python 3.12, `uv`, SQLite, FastAPI with server-rendered pages. No front-end build |
 | Model | One language model behind a single interface, used to split requirements and to propose quotes. It never names a verdict |
-| Tests | 100, none of which calls a real model |
+| Tests | 145, none of which calls a real model |
 
 ---
 
@@ -23,9 +23,11 @@ It is built for someone who would rather be slow than wrong: **the tool never st
 - [Using your own files](#using-your-own-files)
 - [The web pages](#the-web-pages)
 - [Commands](#commands)
+- [Trials](#trials)
 - [Design](#design)
 - [Testing](#testing)
 - [Measuring it](#measuring-it)
+- [The decision model](#the-decision-model)
 - [Results so far](#results-so-far)
 - [Known limits](#known-limits)
 - [What comes next](#what-comes-next)
@@ -102,7 +104,7 @@ Open <http://127.0.0.1:8787>. The demo adds two invented policies and a five-que
 
 ## Using your own files
 
-**1. Add a model key.** Copy `.env.example` to `.env` and fill it in. `.env` is never committed.
+**1. Add a model key.** Copy `.env.example` to `.env` and fill it in. `.env` is never committed. `ANTHROPIC_API_KEY` is required. `TYPESAFE_API_KEY` is optional and switches the [decision model](#the-decision-model) to Jev.
 
 ```bash
 cp .env.example .env
@@ -128,14 +130,37 @@ Without `--only`, every question runs. `--pin` reads those policies in full for 
 
 ## The web pages
 
-Four screens, rendered on the server.
+Seven screens, rendered on the server.
 
 | Screen | What it is for |
 |---|---|
 | **Home** | Library counts, starting a review by dropping a form, and the list of reviews |
+| **Before a run** | What was read from the form (the count and the first questions), the policies to read in full, and how long the run should take |
 | **Review** | Filter chips, the list of rows, and one row at a time: its claims, each quote with policy and page, the closest passages that were not accepted, and the decision buttons |
+| **Guides** | The regulator's Guides and letters on file, with how many obligations fall on the plan and how many are still to write or update |
+| **One Guide** | Every passage beside the obligations read from it, a line that accounts for every passage, search, and filters: on the plan, updated this edition, new since the last edition, with a number or deadline |
 | **Export** | The gap list as CSV: what to write or update, one line per claim |
 | **Policies** | The current revision of every policy, filterable, and each policy's pages with the sections that are searched |
+
+**Starting a review.** A dropped file is screened before anything is kept. The screen is code, not a model, and the first check that fails gives the reason shown beside the drop area:
+
+| The file | She is told |
+|---|---|
+| Is over 25 MB | "This file is larger than 25 MB." |
+| Is not a PDF, or will not open | "This is not a PDF." or "This PDF is damaged or password-protected." |
+| Has no text | "This PDF has no text to read. It may be a scan." |
+| Has a policy header | "This is policy GG.1503. Add it under Policies instead." |
+| Asks fewer than three questions | "No questions found. Only Submission Review Forms are read here for now." |
+
+A refused file is never written to disk. An accepted one opens a page that shows what was read, before any model is called. Dropping the same form again opens its review as it stands. The run then assesses four questions at a time (`review_workers` in `readily/config.py`), and a row that fails shows as "Could not assess" without stopping the others.
+
+**Guides and letters.** This is the half of the job that comes first in the year: read what DHCS published, pull out every obligation, and flag what the policies lack before a questionnaire asks.
+
+- A dropped file is screened like a form: a policy is sent to Policies, a form to Reviews, and a file in which almost nothing says must, shall or required is refused.
+- The same bytes open the Guide already on file. The same title, or mostly the same sentences, raises one question: does it replace the one on file? A replaced edition is kept and leaves the list. That is all the versioning there is.
+- Nothing is sent to a model until she presses Read. The page then keeps each passage beside what was read from it ("6 obligations", or "none" with the reason), and one line accounts for every passage and every sentence that says must, shall or required.
+- **Check against policies** is the review page with the Guide's obligations on the plan as rows. She chooses how much to run first. The export sums her decisions by policy: to update, to fix, to write.
+- A form question shows which Guide page it cites, what was read from that page and what she decided there. When the source is not on file, it says so. The earlier decision is shown, never copied.
 
 Things it is careful about:
 
@@ -149,21 +174,85 @@ Keys on the Review screen: `J` next, `K` previous, `A` accept.
 
 ## Commands
 
-All take `--db <file>` (default `readily.sqlite`).
+The tool has two kinds of user, and the commands fall into two groups. All take `--db <file>` (default `readily.sqlite`).
+
+### For the analyst
 
 | Command | Does | Needs the model |
 |---|---|---|
+| `serve [--port 8787] [--decide]` | Opens the web pages | Only to run a review |
 | `load <folder>` | Adds a folder of policies to the library | No |
 | `search "<words>"` | Searches current policies | No |
 | `form <pdf>` | Lists the questions in a Submission Review Form | No |
-| `check <pdf> [--only Q1,Q2] [--pin GG.1503]` | Answers a form's questions from the policies | Yes |
+| `check <pdf> [--only Q1,Q2] [--pin GG.1503] [--decide]` | Answers a form's questions from the policies | Yes |
 | `guide <pdf> [--workers 4]` | Lists the obligations in a Policy Guide | Yes |
-| `stats <pdf> [--pin …] [--fresh]` | Runs a form and prints its numbers; no answer key needed | For rows not yet assessed |
-| `labels <pdf> [--tune Q1,Q2]` | Writes a blank answer key for a form, as CSV | No |
-| `evaluate <pdf> <key.csv> [--sealed] [--pin …] [--runs 3] [--fresh]` | Scores the tool against an answer key; `--runs` also reports how steady the answers are | For rows not yet assessed |
-| `judge <pdf> <key.csv> [--tune]` | A second reader checks stored answers that have no label | Yes |
+| `stats <pdf> [--pin …] [--decide]` | Runs a form, stores the answers for the web pages, and prints the numbers | For rows not yet assessed |
 | `demo` | Adds an invented library and review | No |
-| `serve [--port 8787]` | Opens the web pages | Only to run a review |
+
+### For the developer
+
+Everything here is for one purpose: change the tool, and know whether the change helped.
+
+| Command | Does |
+|---|---|
+| `trial run <name> [--pin …] [--decide] [--note "…"]` | Runs one set-up over the whole form, measures it, and keeps the run |
+| `trial rerun <name>… \| --all` | Runs stored set-ups again with the code as it is now, and shows what changed |
+| `trial list` | Every set-up with its latest numbers and the folder it is kept in |
+| `trial show <name>` | One run's report and folder |
+| `trial compare <before> <after>` | Two runs side by side: what was fixed, what broke, which answers changed |
+| `labels <pdf> [--tune Q1,Q2]` | Writes a blank answer key for a form, as CSV |
+| `calibrate <pdf> <key.csv>` | Rates the answer key's sentences against random ones and saves the cut-offs |
+| `tag [--limit N]` | Tags every policy sentence once, and counts commitments the heading rule leaves out |
+| `guide-tags <pdf>` | Rates every Guide sentence as an obligation, on whom, and how firm |
+| `evaluate <pdf> <key.csv> [--runs 3] [--sealed] [--pin …] [--decide]` | Scores one set of questions; `--runs` reports how steady the answers are |
+| `judge <pdf> <key.csv> [--tune] [--decide]` | A second reader checks stored answers that have no label |
+
+## Trials
+
+A **trial** is one set-up of the tool (which policies are pinned, which parts of the decision model are on) run over the whole form and measured. Each run is kept, so two set-ups, or the same set-up before and after a code change, can be put side by side.
+
+```bash
+uv run python -m readily trial run baseline --note "the tool as it is"
+```
+
+```bash
+uv run python -m readily trial run pinned --pin GG.1503
+```
+
+```bash
+uv run python -m readily trial run decide --pin GG.1503 --decide
+```
+
+```bash
+uv run python -m readily trial list
+```
+
+```bash
+uv run python -m readily trial compare baseline decide
+```
+
+After a code change, run every stored set-up again and see what moved:
+
+```bash
+uv run python -m readily trial rerun --all
+```
+
+One run does three things: it assesses every question afresh, scores the labelled questions against the answer key, and has a second reader check the unseen ones. It never touches a review's stored answers.
+
+Where a run is kept:
+
+```
+data/trials/
+  index.csv                    one line per run, with its numbers and its folder
+  baseline/                    a set-up, by the name it was given
+    20261208-101500/           one run of it
+      setup.json               commit, prompts, models, pinned policies, parts switched on, cut-offs
+      answers.json             every question's answer, with its claims and quotes
+      scores.json              labelled questions against the key; unseen ones as the second reader saw them
+      report.txt               the numbers, as printed
+```
+
+`baseline` means the latest run of that set-up; `baseline@20261208-101500` means that run. Every command that makes or shows a run ends by printing the folder it is kept in. `data/` is ignored by git, so runs stay on the machine that made them.
 
 ## Design
 
@@ -177,25 +266,49 @@ Plain classes with one job each. Three interfaces carry all the flexibility; the
 
 ```
 readily/
-  domain.py     the data: Document, Passage, Citation, Requirement, Claim, Finding, Decision, Verdict
-  codec.py      data classes to and from JSON, and the JSON Schema a model reply must fit
-  ingest.py     PdfLoader (file to Document), Sectioner (Document to Passages)
-  library.py    which revision of each policy is current
-  store.py      SQLite. The only file with SQL
-  verify.py     QuoteVerifier: proves a quote is on its page. No model
-  search.py     KeywordRetriever (full-text search), PinnedPolicies and Glossary
-  sources.py    QuestionnaireParser, GuideExtractor, and the check for uncovered "must" sentences
-  assess.py     Assessor: one requirement to one Finding
-  review.py     ComplianceReview: runs a document, reusing decided findings when that is safe
-  evaluate.py   Labels, Judge, Score, History, Evaluation: measures the tool against an answer key
-  model.py      the LanguageModel interface and its one real client
-  api.py        the web pages. Thin routes; objects are wired once
-  demo.py       an invented library and review
-  prompts/      the three prompts, as files
-  templates/    the pages
-  static/       one stylesheet and the logo
-tests/
+  __main__.py     the commands
+  config.py       which models the app uses, and how many questions run at once: the one place to change them
+  wiring.py       where the objects are put together, for the commands and the web pages alike
+  domain.py       the data every part shares: Document, Passage, Citation, Requirement, Claim, Finding, Decision, Verdict
+  demo.py         an invented library and review
+  prompts/        the words sent to the models, as files
+
+  core/           the rules: from a policy PDF and a form to a proven finding. No vendor, no SQL, no HTTP
+    ingest.py     PdfLoader (file or bytes to Document), Sectioner (Document to Passages)
+    library.py    which revision of each policy is current
+    search.py     KeywordRetriever (full-text search), PinnedPolicies and Glossary
+    sources.py    QuestionnaireParser, GuideExtractor, and the check for uncovered "must" sentences
+    screen.py     FormScreen and GuideScreen: is an upload the kind of document it was dropped as? Code only
+    guides.py     Shelf (which Guides are on file, and whether a new file replaces one), Ledger, and the trace from a form question to a Guide page
+    verify.py     QuoteVerifier: proves a quote is on its page. No model
+    assess.py     Assessor: one requirement to one Finding
+    review.py     ComplianceReview: runs a document, reusing decided findings when that is safe
+    decide.py     the DecisionModel interface and its uses: ClaimScorer, RankedRetriever, SecondLook, ConflictProbe
+    tags.py       SentenceTagger and Guide sentence rating
+    model.py      the LanguageModel interface
+
+  infra/          what touches the outside world. One file per outside thing
+    store.py      SQLite. The only file with SQL; safe to share between threads
+    claude.py     ClaudeModel: the writing model, through the Anthropic API
+    jev.py        JevModel: the decision model, through TypeSafe's API
+    codec.py      data classes to and from JSON, and the JSON Schema a model reply must fit
+
+  measure/        how the tool is scored. Nothing in the product imports it
+    evaluate.py   Labels, Judge, Score, History, Evaluation, Consistency: measures the tool against an answer key
+    judge.py      ModelJudge and DecisionJudge: second readers for answers with no label
+    stats.py      the numbers for one run of a form
+    trial.py      Trial, Trials: a set-up run over a whole form, kept in its own folder, and compared
+
+  web/            the pages. Thin routes; objects are wired once
+    app.py        the routes for reviews, policies and export
+    guides.py     the routes for Guides and letters
+    templates/    the pages
+    static/       one stylesheet and the logo
+
+tests/            unit tests for all of the above, on fakes; they prove the rules, not the judgement
 ```
+
+The folders depend one way. `core` knows `domain`, `prompts` and the store, and reaches the models only through its two interfaces. `infra` implements those interfaces. `measure` and `web` sit on top of `core`, and only `wiring.py` and `__main__.py` know every part.
 
 ### Rules the code keeps
 
@@ -216,7 +329,7 @@ Documents and requirements are identified by content hashes. "Has this changed?"
 uv run pytest
 ```
 
-100 tests pass; one of them runs on a real form and is skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
+145 tests pass; two of them run on a real form and is skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
 
 The tests that matter most:
 
@@ -228,6 +341,8 @@ The tests that matter most:
 | Library | New, unchanged, newer and older revisions; no passage from a superseded revision is ever returned |
 | Reuse | Unchanged, cited policy revised, library grown |
 | Web pages | A failed row shows as "Could not assess"; decisions are kept as history; the gap list never answers for an undecided row |
+| Guides | A new file is new, held, or looks like one on file; a replaced edition leaves the list; new-since is decided by the sentence alone; the ledger's piles sum to the passages; a Guide is never listed as a review; she chooses how much to check |
+| Upload | A file that is not a form is refused with its reason and nothing is kept; the same form twice is one review; several rows run at once and one failure stops none |
 
 ## Measuring it
 
@@ -279,6 +394,35 @@ The working rules:
 
 No answer key exists yet for the sample form. Until one does, the figures below are a single reader's impression.
 
+## The decision model
+
+A decision model does not write. It is given a text and yes-or-no questions, and returns how likely each answer is yes. The tool uses one to look at single sentences and to know how close each is. It only **ranks** and **flags**: evidence is still a quote from the writing model that code finds on the page, and the verdict is still a count.
+
+```
+DecisionModel ──▶ ClaimScorer ──▶ RankedRetriever   finds sentences in policies keyword search ranked low
+                              ──▶ SecondLook        puts one claim and one sentence back to the writing model
+                              ──▶ ConflictProbe     looks for a different number or deadline
+```
+
+| Part | Switch | What it does |
+|---|---|---|
+| Ranked search | `--decide rank` | Looks at 40 keyword results and keeps those whose best sentence is rated highest |
+| Second look | `--decide second` | For each unproven claim, the best-rated sentence is put to the writing model alone. A quote it then gives must still be found on the page. Otherwise the sentence is shown as the closest statement |
+| Conflict check | `--decide conflict` | For a claim with a number or a deadline, looks for a sentence that sets a different one. It is a conflict only if the writing model quotes it and code finds the quote |
+| Sentence tags | `tag` | Each policy sentence is tagged once: does it commit the plan, does it set a number, is it a provider's duty. Sentences that commit to nothing are not rated again |
+| Guide rating | `guide-tags` | Every Guide sentence is rated as an obligation, on whom, and how firm, with no word matching |
+| Independent judge | `judge --decide` | Doubts a proven claim whose quote is rated unlikely, and points at a very likely sentence for an unproven one |
+
+`--decide` alone switches on ranked search, the second look and the conflict check together. With none of them, the tool behaves exactly as before.
+
+**Which model answers.** With `TYPESAFE_API_KEY` set, it is Jev, TypeSafe's decision model, called directly at `api.typesafe.ai`: one request per sentence, charged for reading only.
+
+**Which models, and where that is decided.** `readily/config.py` names the writing model, its effort, and the Jev release, in one small settings object. Keys are secrets and stay in `.env`; everything else about a model is a decision about the app, so it is code. A dated Jev release there keeps the cut-offs steady. Without it, the writing model stands in, asked for a number per sentence at low effort. That is slower and dearer, and is there so the idea can be tried with one key.
+
+**Every rating is remembered** by model, question and sentence, so a rerun costs nothing and gives the same numbers.
+
+**Cut-offs come from the answer key.** `calibrate` rates the sentences the key accepts against random ones from the same policies, and saves two numbers: at or above the first a sentence gets a second look, at or above the second it is shown as the closest statement.
+
 ## Results so far
 
 Measured on one sample library and one form, on 7 Dec 2026. These are small samples read by the author, not by a compliance professional. Treat them as a first look, not a benchmark.
@@ -319,7 +463,7 @@ Measured on one sample library and one form, on 7 Dec 2026. These are small samp
 In order of value to the analyst:
 
 1. Measure what pinning changes on a labelled set, and cache the pinned text so it costs less per question.
-2. For each unproven claim, show the closest statement the policy does make and why it falls short.
+2. Measure each part of the decision model on the labelled set, one at a time, and tag the library.
 3. Load the cited letter, and give the model the referenced page with each question.
 4. Check Guide obligations against the policies, starting with sections marked as updated.
 5. Stemming, a searched-scope line on every row, and quotes across a page break.
@@ -329,4 +473,4 @@ In order of value to the analyst:
 
 - **Sample documents are not in this repository.** They live in `data/`, which is ignored, along with the database and every run output.
 - **The model key** lives in `.env`, which is ignored. Nothing reads a key from code.
-- **The logo** in `readily/static/` is Readily's. The headings use Fraunces as a stand-in for Readily's licensed display typeface, and both web fonts load from Google Fonts, so the pages need a connection to look as intended.
+- **The logo** in `readily/web/static/` is Readily's. The headings use Fraunces as a stand-in for Readily's licensed display typeface, and both web fonts load from Google Fonts, so the pages need a connection to look as intended.

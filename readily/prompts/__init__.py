@@ -14,6 +14,9 @@ _ASSESS = (_HERE / "assess.md").read_text()
 _EXTRACT = (_HERE / "extract.md").read_text()
 _SPLIT = (_HERE / "split.md").read_text()
 _JUDGE = (_HERE / "judge.md").read_text()
+_CHANCES = (_HERE / "chances.md").read_text()
+_SECOND_LOOK = (_HERE / "second_look.md").read_text()
+_CONFLICT_LOOK = (_HERE / "conflict_look.md").read_text()
 
 VERSION = hashlib.sha256((_SPLIT + _ASSESS + _EXTRACT).encode()).hexdigest()[:12]
 
@@ -37,3 +40,22 @@ def extract(passage: Passage) -> str:
 def judge(requirement: Requirement, answer: str, passages: Sequence[Passage]) -> str:
     shown = "\n\n".join(f"[document_id: {p.document_id} | page: {p.page} | {p.section}]\n{p.text}" for p in passages)
     return Template(_JUDGE).substitute(requirement=requirement.text, answer=answer, passages=shown or "(none)")
+
+
+def chances(question: str, sentences: Sequence[str]) -> str:
+    numbered = "\n".join(f"{number}. {sentence}" for number, sentence in enumerate(sentences, start=1))
+    return Template(_CHANCES).substitute(question=question, sentences=numbered)
+
+
+def second_look(requirement: Requirement, claim: str, passage: Passage, sentence: str) -> str:
+    return Template(_SECOND_LOOK).substitute(requirement=requirement.text, claim=claim, passage=_marked(passage, sentence))
+
+
+def conflict_look(requirement: Requirement, claim: str, passage: Passage, sentence: str) -> str:
+    return Template(_CONFLICT_LOOK).substitute(requirement=requirement.text, claim=claim, passage=_marked(passage, sentence))
+
+
+def _marked(passage: Passage, sentence: str) -> str:
+    """The passage with one sentence set off, under its document id and page."""
+    text = " ".join(passage.text.split()).replace(sentence, f">>> {sentence} <<<", 1)
+    return f"[document_id: {passage.document_id} | page: {passage.page} | {passage.section}]\n{text}"
