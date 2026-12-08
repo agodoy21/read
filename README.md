@@ -11,7 +11,7 @@ It is built for someone who would rather be slow than wrong: **the tool never st
 | Status | Working prototype. The form check runs end to end from the command line and the web pages. Guide extraction runs from the command line |
 | Stack | Python 3.12, `uv`, SQLite, FastAPI with server-rendered pages. No front-end build |
 | Model | One language model behind a single interface, used to split requirements and to propose quotes. It never names a verdict |
-| Tests | 187, none of which calls a real model |
+| Tests | 192, none of which calls a real model |
 
 ---
 
@@ -146,6 +146,8 @@ Eleven screens, rendered on the server.
 | **Obligations** | Everything the plan must do, from every Guide and letter, in one list. One line shows where it stands: evidence found, partly found, conflict, not found, not checked. A sentence two Guides share is listed once. A long list shows its first 500; a search or a standing brings up the others |
 | **Export** | The gap list as CSV: what to write or update, one line per claim |
 | **Policies** | The current revision of every policy, filterable, and each policy's pages with the sections that are searched |
+
+**Work under way.** A review being assessed, a Guide being read and a file being uploaded are shown in one small tray at the bottom left of every page, so she can leave a run and still see it end. It lists several at once, opens on hover and folds to a mark and a number. A finished task says how it went: done, done with issues (how many rows or passages could not be done) or failed (with the reason), and stays until she dismisses it. The background work reports to one registry (`readily/web/activity.py`), and the pages ask one address, `/activity`, only while something is running.
 
 **A hundred Guides, a hundred questionnaires.** The home page lists the newest four of each and links to the rest. The counts on every page come from two queries and one pass over the readings, however many there are, and are kept until something is written (`readily/web/remembered.py`). Measured on a copy with 100 Guides of 145 pages, 100 questionnaires and 53,700 obligations: every page under half a second.
 
@@ -359,6 +361,7 @@ readily/
     guides.py     the routes for Guides, letters and obligations
     commitments.py  the routes for one policy and for the search across all of them
     remembered.py  a counted view, kept until the database changes
+    activity.py   work under way in one place: every review being assessed and Guide being read, for the tray on every page
     errors.py     the page for what is not there, and the last stop for a fault: logged once, shown as a reference
     templates/    the pages
     static/       one stylesheet and the logo
@@ -410,7 +413,7 @@ Documents and requirements are identified by content hashes. "Has this changed?"
 uv run pytest
 ```
 
-187 tests pass; three of them run on the real files and are skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
+192 tests pass; three of them run on the real files and are skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
 
 The tests that matter most:
 

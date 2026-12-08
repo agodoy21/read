@@ -37,6 +37,7 @@ from readily.core.sources import Extraction, QuestionnaireParser
 from readily.domain import Citation, Decision, Document, Finding, Guide, PolicyHeader, Requirement, Verdict
 from readily.errors import ReadilyError, report, said
 from readily.infra.store import Store
+from readily.web.activity import Activity, add_activity_route, name_of
 from readily.web.commitments import add_commitment_routes
 from readily.web.errors import add_error_pages
 from readily.web.guides import GuideReader, Readings, add_guide_routes, scopes_of
@@ -106,8 +107,10 @@ class Runs:
         review: Callable[[str], ComplianceReview],
         workers: int = 1,
         requirements: Callable[[str], list[Requirement]] | None = None,
+        activity: Activity | None = None,
     ):
         self._store = store
+        self._activity = activity or Activity()  # where a run says how far it has got, for every page to show
         self._review = review
         self._workers = workers  # questions assessed at once
         self._requirements = requirements or (lambda document_id: store.extraction(document_id, Extraction).requirements)
@@ -127,11 +130,15 @@ class Runs:
             review = self._review(document_id)
         except (RuntimeError, ReadilyError) as error:  # no key, or a model that cannot be set up: say so beside the Run button
             self._blocked[document_id] = said(error)
+            self._task(document_id).stop(said(error))
             log.warning("review %s was not started: %s", document_id[:8], error)
             return
         self._blocked.pop(document_id, None)
         self._running.add(document_id)
         threading.Thread(target=self._work, args=(document_id, review, only), daemon=True).start()
+
+    def _task(self, document_id: str):
+        return self._activity.start(f"review:{document_id}", "Checking", "Checked", name_of(self._store, document_id), f"/reviews/{document_id}", "rows")
 
     def running(self, document_id: str) -> bool:
         return document_id in self._running
@@ -147,24 +154,27 @@ class Runs:
 
     def _work(self, document_id: str, review: ComplianceReview, only: Collection[str] | None) -> None:
         waiting: list[Requirement] = []
+        task = self._task(document_id)
         try:
             wanted = [r for r in self._requirements(document_id) if only is None or r.id in only]
             waiting = [r for r in wanted if not self._store.finding(r.id)]
             self._queued |= {r.id for r in waiting}
+            task.total = len(waiting)
             log.info("review %s: assessing %d rows, %d at a time", document_id[:8], len(waiting), self._workers)
-            failed = 0
             for result in assess_all(review.finding_for, waiting, self._workers):
                 self._queued.discard(result.requirement.id)
+                task.step(failed=bool(result.error))
                 if result.error:  # one failed row does not stop the rest, and never passes as "not found"
                     self._errors[result.requirement.id] = result.error
-                    failed += 1
                 else:
                     self._errors.pop(result.requirement.id, None)
-            log.info("review %s: finished, %d of %d rows could not be assessed", document_id[:8], failed, len(waiting))
+            task.finish()
+            log.info("review %s: finished, %d of %d rows could not be assessed", document_id[:8], task.failed, len(waiting))
         except Exception as error:  # the run itself failed, not one row of it. A thread that dies silently looks like a run that never ends
             why = report(log, f"review {document_id[:8]} stopped", error)
             self._blocked[document_id] = f"The run stopped: {why}. Finished rows are kept. Press Run to go on."
             self._queued -= {r.id for r in waiting}
+            task.stop(why)
         finally:
             self._running.discard(document_id)
 
@@ -204,7 +214,9 @@ def create_app(
         guide = store.guide(document_id) is not None
         return [r for r in extraction.requirements if not guide or r.actor == "plan"]
 
-    runs = Runs(store, review or (lambda document_id: form_review(store, library, document_id, parts)), workers, requirements_of)
+    activity = Activity()
+    add_activity_route(app, activity)
+    runs = Runs(store, review or (lambda document_id: form_review(store, library, document_id, parts)), workers, requirements_of, activity)
     screen = FormScreen(PdfLoader(), QuestionnaireParser())
     pages.env.globals["cite"] = lambda citation: cite(store, citation)
     pages.env.globals["asset"] = lambda name: asset(here / "static", name)
@@ -224,7 +236,7 @@ def create_app(
 
     remembered = Remembered(store)
     relied = add_commitment_routes(app, pages, store, data, file_of, remembered)
-    guide_totals = add_guide_routes(app, pages, store, data, shelf, Readings(store, reader or guide_reader), row_of, no_key, LABELS, remembered)
+    guide_totals = add_guide_routes(app, pages, store, data, shelf, Readings(store, reader or guide_reader, activity), row_of, no_key, LABELS, remembered)
 
     def questionnaires() -> list[tuple[Document, int, int, int]]:
         """Every questionnaire with its (questions, checked, decided), newest first. Two queries, however many there are."""

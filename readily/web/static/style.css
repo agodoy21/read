@@ -436,3 +436,43 @@ html:has(dialog[open]) { overflow: hidden; }
 .task .more { font-size: 0.85rem; color: var(--muted); }  /* the list goes on: how many there are, and the way to all of them */
 .task .more > :last-child { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 860px) { .tasks { grid-template-columns: 1fr; } }
+
+/* Work under way: one small tray, bottom left, on every page. Square, hairline, no shadow, like everything else.
+   At rest it is one line. Hovering opens the list above it; pressing the line folds it to a mark and a number. */
+.activity { position: fixed; left: max(12px, min(24px, 2vw)); bottom: max(12px, min(24px, 2vw)); z-index: 4; width: min(320px, calc(100vw - 96px));
+  font-size: 0.82rem; background: var(--cloud); border: 1px solid var(--obsidian); view-transition-name: activity; }
+.activity.fresh { animation: rise 0.4s cubic-bezier(0.5, 0, 0.5, 1); }
+.activity[hidden] { display: none; }
+.activity .grow { flex: 1; min-width: 0; }
+.activity .mark { flex: none; width: 9px; height: 9px; margin-top: 4px; background: var(--dust); }
+.mark.done, .done > .mark { background: var(--mint); }
+.mark.issues, .issues > .mark { background: var(--pollen); }
+.mark.failed, .failed > .mark { background: var(--obsidian); }
+.mark.running, .running > .mark { background: none; box-shadow: inset 0 0 0 2px var(--obsidian); animation: beat 1.2s ease-in-out infinite; }
+@keyframes beat { 50% { opacity: 0.25; } }
+.activity-head { all: unset; box-sizing: border-box; position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 0 12px; overflow: hidden; cursor: pointer; }
+.activity-head:focus-visible { outline: 2px solid var(--obsidian); outline-offset: 2px; }
+.activity-head .mark { margin-top: 0; }
+.activity-head .grow { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.activity-head .count { color: var(--muted); white-space: nowrap; }
+.activity-head .fold { display: grid; color: var(--muted); transition: transform var(--ease); }
+.activity-head .fold svg { width: 14px; height: 14px; }
+.activity-head::after { content: ""; position: absolute; left: 0; bottom: 0; width: var(--done, 0%); height: 2px; background: var(--obsidian); transition: width 0.6s cubic-bezier(0.5, 0, 0.5, 1); }
+.activity-head.travels::after { width: 38%; animation: travel 1.15s cubic-bezier(0.5, 0, 0.5, 1) infinite; }  /* work with no count: the same travelling line as an upload */
+.activity-list { margin: 0; padding: 0; list-style: none; overflow: hidden; max-height: 0; transition: max-height var(--ease); }
+.activity:is(:hover, :focus-within):not(.min) .activity-list { max-height: min(46vh, 380px); overflow: auto; }
+.task { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.task a { display: grid; gap: 2px; color: var(--ink); text-decoration: none; }
+.task a:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.task b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.task .meta { font-size: 0.78rem; overflow-wrap: anywhere; }
+.task.failed .meta, .task.issues .meta { color: var(--ink); }
+.task .bar { position: absolute; left: 0; bottom: -1px; width: var(--done, 0%); height: 2px; background: var(--obsidian); transition: width 0.6s cubic-bezier(0.5, 0, 0.5, 1); }
+.task .away { all: unset; flex: none; padding: 0 2px; font-size: 1rem; line-height: 1; color: var(--muted); cursor: pointer; }
+.task .away:hover, .task .away:focus-visible { color: var(--ink); }
+.activity.min { width: auto; }
+.activity.min .grow { display: none; }
+.activity.min .count { color: var(--ink); font-weight: 600; }
+.activity.min .fold { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .activity, .mark.running, .running > .mark, .activity-head.travels::after { animation: none; } }
+@media print { .activity { display: none; } }
