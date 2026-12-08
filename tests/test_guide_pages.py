@@ -119,7 +119,7 @@ def test_the_guide_page_keeps_each_passage_beside_what_was_read_from_it(client):
     assert "<mark>The MCP must complete step 1 within 1 days.</mark>" in page
     assert "p2·1" in page and '<p class="requirement">DHCS must publish' not in page  # on the plan is the default
 
-    assert 'class="search" data-swap data-region="search"' in page and 'class="split" data-region="list" data-list' in page
+    assert 'class="search" data-swap data-region="search"' in page and 'class="split outline" data-region="list" data-list' in page
     assert 'href="?filter=measured" data-swap' in page  # filters, sections and search change the list in place
 
     everyone = client.get(f"{where}?filter=everyone").text

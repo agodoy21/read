@@ -85,7 +85,7 @@
 </nav>
 </div>
 
-<div class="split" data-region="list" data-list>
+<div class="split outline" data-region="list" data-list>
   <ol class="rows">
     <li class="outline-head">{{ found }} {{ 'obligation' if found == 1 else 'obligations' }} shown</li>
     {% if outline %}
@@ -95,7 +95,7 @@
     <li class="{{ 'here' if heading == section }}">
       <a href="?filter={{ filter }}{% if q %}&q={{ q|urlencode }}{% endif %}&section={{ heading|urlencode }}" data-swap>
         <span class="grow">{{ (heading or 'Before the first heading')|capitalize }}</span>
-        {% if updated %}<span class="state partial">Updated</span>{% endif %}
+        {% if updated %}<i class="dot partial" title="Updated this edition" aria-label="Updated this edition"></i>{% endif %}
         <b>{{ count }}</b>
       </a>
     </li>
