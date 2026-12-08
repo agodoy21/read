@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
-{% block title %}{{ document.name }}, page {{ number }}{% endblock %}
+{% block title %}{{ document.policy.number if document.policy else document.name }}, page {{ number }} · Readily{% endblock %}
 {% block icon %}{{ icon('page') }}{% endblock %}
 {% block heading %}{{ document.policy.number if document.policy else document.name }}{% if document.policy %} · {{ document.policy.title }}{% endif %}{% endblock %}
 {% block sub %}Page {{ number }}{% if parts[1] %}, with the quote marked{% else %}, as extracted. No quote is marked.{% endif %}{% endblock %}

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
-{% block title %}{{ document.policy.number }} · Readily{% endblock %}
+{% block title %}{{ document.policy.number }} {{ document.policy.title }} · Readily{% endblock %}
 {% block body_class %}wide{% endblock %}
 {% block icon %}{{ icon('page') }}{% endblock %}
 {% block heading %}{{ document.policy.number }} · {{ document.policy.title }}{% endblock %}
