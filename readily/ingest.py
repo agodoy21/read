@@ -19,6 +19,9 @@ _RUNNING_HEADER = re.compile(rf"Page\s+\d+\s+of\s+\d+\s+({_NUMBER}):\s*(.{{1,300
 _PAGE_TOP = re.compile(rf"\s*(?:Page\s+\d+\s+of\s+\d+(?:\s+{_NUMBER}:.{{1,300}}?{_STAMP})?|\d{{1,4}}[ \t]*\n)", re.S)
 _HEADING = re.compile(r"^\s*[IVX]{1,5}\.\s+([A-Z][A-Z0-9 ,&/'()\-]{3,}?)\s*$")
 
+# The parts of a policy that commit the plan to something. Only these are searched.
+POLICY_SECTIONS = ("PURPOSE", "POLICY", "PROCEDURE")
+
 class PdfLoader:
     def load(self, path: Path) -> Document:
         """Hash the bytes, extract page text, and read the policy header if there is one."""

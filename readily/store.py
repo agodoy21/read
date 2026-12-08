@@ -85,6 +85,13 @@ class Store:
                 [(p.text, p.document_id, p.page, p.section) for p in passages],
             )
 
+    def passages_of(self, document_id: str) -> list[Passage]:
+        """A document's searchable passages, in reading order."""
+        rows = self._db.execute(
+            "SELECT document_id, page, section, text FROM passages WHERE document_id = ? ORDER BY rowid", (document_id,)
+        )
+        return [Passage(document_id, page, section, text) for document_id, page, section, text in rows]
+
     def search_passages(self, match: str, limit: int) -> list[Passage]:
         """Best matches first, for a full-text `match` expression."""
         rows = self._db.execute(
@@ -103,6 +110,13 @@ class Store:
     def extraction(self, document_id: str, kind: type) -> Any | None:
         row = self._db.execute("SELECT body FROM extractions WHERE document_id = ?", (document_id,)).fetchone()
         return _load(kind, row[0]) if row else None
+
+    def reviews(self) -> list[Document]:
+        """Documents that have been read into requirements, newest first."""
+        rows = self._db.execute(
+            "SELECT d.body FROM extractions e JOIN documents d ON d.id = e.document_id ORDER BY e.rowid DESC"
+        )
+        return [_load(Document, body) for (body,) in rows]
 
     def save_finding(self, finding: Finding, library_state: str) -> None:
         with self._db:

@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% block title %}Policies · Readily{% endblock %}
+{% block icon %}{{ icon('library') }}{% endblock %}
+{% block heading %}Policies{% endblock %}
+{% block sub %}The current revision of every policy. Only these are searched for evidence.{% endblock %}
+{% block actions %}
+  <form method="post" action="/policies" enctype="multipart/form-data">
+    <label class="button">{{ icon('upload') }} Add or update policies
+      <input type="file" name="files" accept="application/pdf" multiple data-send hidden>
+    </label>
+  </form>
+{% endblock %}
+{% block crumbs %}<a href="/">reviews</a> / <b>policies</b>{% endblock %}
+{% block main %}
+{% if note %}<p class="note">{{ note }}</p>{% endif %}
+
+<nav class="chips">
+  {% for key, name, count in chips %}
+  <a class="chip {{ 'on' if key == program }}" href="?program={{ key }}">{{ name }} <b>{{ count }}</b></a>
+  {% endfor %}
+</nav>
+
+<section class="card">
+  <header class="card-head">
+    <div>
+      <h2>Library</h2>
+      <p class="meta"><span id="shown">{{ policies|length }}</span> of {{ policies|length }} shown</p>
+    </div>
+    <input type="search" id="filter" name="filter" placeholder="Filter by number or title" autocomplete="off">
+  </header>
+  <div class="table">
+    <div class="table-head policy-row"><span>Number</span><span>Title</span><span>Revised</span><span>Applies to</span><span>Pages</span></div>
+    {% for p in policies %}
+    <a class="table-row policy-row" href="/policies/{{ p.id }}" data-text="{{ (p.policy.number ~ ' ' ~ p.policy.title)|lower }}">
+      <b>{{ p.policy.number }}</b>
+      <span>{{ p.policy.title }}</span>
+      <span class="meta">{{ p.policy.revised.strftime('%d %b %Y') }}</span>
+      <span class="tags">
+        {% for name in p.policy.programs|sort %}<span class="state {{ 'met' if name == 'Medi-Cal' }}">{{ name }}</span>
+        {% else %}<span class="meta">not stated</span>{% endfor %}
+      </span>
+      <span class="meta">{{ p.pages|length }}</span>
+    </a>
+    {% else %}
+    <p class="empty">No policies here yet. Add some with the button above.</p>
+    {% endfor %}
+    <p class="empty" id="none" hidden>No policy matches that filter.</p>
+  </div>
+</section>
+
+<script>
+  // Filter as she types. The list is already on the page, so nothing is fetched.
+  const box = document.getElementById('filter'), rows = [...document.querySelectorAll('a.policy-row')];
+  box.addEventListener('input', () => {
+    const wanted = box.value.trim().toLowerCase();
+    const hits = rows.filter((row) => !(row.hidden = !row.dataset.text.includes(wanted))).length;
+    document.getElementById('shown').textContent = hits;
+    document.getElementById('none').hidden = hits > 0 || rows.length === 0;
+  });
+</script>
+{% endblock %}

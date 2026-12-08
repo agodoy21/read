@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% block title %}{{ document.name }}, page {{ number }}{% endblock %}
+{% block icon %}{{ icon('page') }}{% endblock %}
+{% block heading %}{{ document.policy.number if document.policy else document.name }}{% if document.policy %} · {{ document.policy.title }}{% endif %}{% endblock %}
+{% block sub %}Page {{ number }}{% if parts[1] %}, with the quote marked{% else %}, as extracted. No quote is marked.{% endif %}{% endblock %}
+{% block actions %}
+  {% if has_file %}<a class="button" href="/documents/{{ document.id }}/file#page={{ number }}" target="_blank">Open the PDF at this page</a>{% endif %}
+{% endblock %}
+{% block main %}
+<section class="card"><pre class="page">{{ parts[0] }}{% if parts[1] %}<mark id="quote">{{ parts[1] }}</mark>{% endif %}{{ parts[2] }}</pre></section>
+<script>document.getElementById('quote')?.scrollIntoView({ block: 'center' });</script>
+{% endblock %}

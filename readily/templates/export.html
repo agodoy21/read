@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% block title %}Export · {{ document.name }}{% endblock %}
+{% block icon %}{{ icon('export') }}{% endblock %}
+{% block heading %}Export{% endblock %}
+{% block sub %}{{ total }} rows · {{ decided }} decided · {{ gaps }} decided as gaps{% endblock %}
+{% block crumbs %}<a href="/">reviews</a> / <a href="/reviews/{{ document.id }}">{{ document.name }}</a> / <b>export</b>{% endblock %}
+{% block main %}
+{% if decided < total %}
+<p class="note warn">{{ total - decided }} {{ 'row is' if total - decided == 1 else 'rows are' }} undecided. Undecided rows are listed as undecided, never as answers.</p>
+{% endif %}
+<section class="card">
+  <div class="table">
+    <div class="table-row">
+      <span class="name">{{ icon('export') }} Gap list <span class="meta">what to write or update, one line per claim</span></span>
+      <a class="button primary" href="/reviews/{{ document.id }}/export.csv">Download CSV</a>
+    </div>
+    <div class="table-row">
+      <span class="name">{{ icon('page') }} Filled form <span class="meta">boxes ticked and citations filled in</span></span>
+      <span class="pill">Not built yet</span>
+    </div>
+  </div>
+</section>
+{% endblock %}

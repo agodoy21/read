@@ -7,6 +7,11 @@
 And the one that does (needs ANTHROPIC_API_KEY in .env):
 
     uv run python -m readily check "data/forms/Regulatory Questionnaire.pdf" --only Q1,Q2,Q3
+
+The web pages (http://127.0.0.1:8787), and an invented library to try them with:
+
+    uv run python -m readily demo
+    uv run python -m readily serve
 """
 
 from __future__ import annotations
@@ -17,7 +22,7 @@ from collections import Counter
 from pathlib import Path
 
 from readily.assess import Assessor
-from readily.ingest import PdfLoader, Sectioner
+from readily.ingest import POLICY_SECTIONS, PdfLoader, Sectioner
 from readily.library import Library
 from readily.model import ClaudeModel
 from readily.review import ComplianceReview
@@ -25,8 +30,6 @@ from readily.search import Glossary, KeywordRetriever
 from readily.sources import NOT_READ, TABLE, UNVERIFIED, GuideExtractor, QuestionnaireParser
 from readily.store import Store
 from readily.verify import QuoteVerifier
-
-POLICY_SECTIONS = ("PURPOSE", "POLICY", "PROCEDURE")
 
 
 def main() -> None:
@@ -42,6 +45,9 @@ def main() -> None:
     guide_command = commands.add_parser("guide", help="list the obligations in a policy guide (uses the model)")
     guide_command.add_argument("pdf", type=Path)
     guide_command.add_argument("--workers", type=int, default=4, help="passages read at once")
+    commands.add_parser("demo", help="add a small invented library and review, to try the web pages")
+    serve_command = commands.add_parser("serve", help="open the web pages")
+    serve_command.add_argument("--port", type=int, default=8787)
     args = parser.parse_args()
 
     store = Store(args.db)
@@ -58,6 +64,18 @@ def main() -> None:
         guide(args.pdf, args.workers, store)
     elif args.command == "check":
         check(args.pdf, set(args.only.split(",")) if args.only else None, store)
+    elif args.command == "demo":
+        from readily.demo import seed
+
+        form = seed(store, Library(store, Sectioner(keep=POLICY_SECTIONS)))
+        print(f"demo review ready: /reviews/{form.id}")
+    elif args.command == "serve":
+        import uvicorn
+
+        from readily.api import create_app
+
+        load_env_file(Path(".env"))
+        uvicorn.run(create_app(store), host="127.0.0.1", port=args.port)
 
 
 def check(pdf: Path, only: set[str] | None, store: Store) -> None:

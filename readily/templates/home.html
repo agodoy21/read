@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% block icon %}{{ icon('library') }}{% endblock %}
+{% block heading %}Reviews{% endblock %}
+{% block sub %}Check a regulator's questions against your policies, with a quote and a page for every answer.{% endblock %}
+{% block main %}
+{% if note %}<p class="note">{{ note }}</p>{% endif %}
+
+<section class="card">
+  <header class="card-head">
+    <div class="grow">
+      <h2><a href="/policies">Policies</a></h2>
+      <p class="meta">{{ policies }} loaded · {{ medi_cal }} apply to Medi-Cal</p>
+    </div>
+    <a class="button" href="/policies">Browse</a>
+    <form method="post" action="/policies" enctype="multipart/form-data">
+      <label class="button">{{ icon('upload') }} Add or update policies
+        <input type="file" name="files" accept="application/pdf" multiple data-send hidden>
+      </label>
+    </form>
+  </header>
+</section>
+
+<section class="card">
+  <header class="card-head">
+    <div>
+      <h2>Start a review</h2>
+      <p class="meta">Each question is checked against the policies. You decide every row.</p>
+    </div>
+  </header>
+  <form method="post" action="/reviews" enctype="multipart/form-data" class="drop">
+    <input type="file" name="file" accept="application/pdf" data-send aria-label="Submission Review Form">
+    <span class="drop-icon">{{ icon('upload') }}</span>
+    <strong>Drag a Submission Review Form here</strong>
+    <span class="meta">or click to browse from your computer</span>
+    <span class="button">Browse files</span>
+    <span class="pills"><span class="pill">PDF</span><span class="pill">One form per review</span></span>
+  </form>
+</section>
+
+<section class="card">
+  <header class="card-head">
+    <div>
+      <h2>Your reviews</h2>
+      <p class="meta">{{ reviews|length }} {{ 'review' if reviews|length == 1 else 'reviews' }}</p>
+    </div>
+  </header>
+  {% if reviews %}
+  <div class="table">
+    <div class="table-head"><span>Name</span><span>Progress</span></div>
+    {% for document, total, decided in reviews %}
+    <a class="table-row" href="/reviews/{{ document.id }}">
+      <span class="name">{{ icon('review') }} {{ document.name }}</span>
+      <span class="meta">{{ total }} rows · {{ decided }} decided</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty">No reviews yet. Drop a form above to start one.</p>
+  {% endif %}
+</section>
+{% endblock %}

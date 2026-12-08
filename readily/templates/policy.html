@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% block title %}{{ document.policy.number }} · Readily{% endblock %}
+{% block body_class %}wide{% endblock %}
+{% block icon %}{{ icon('page') }}{% endblock %}
+{% block heading %}{{ document.policy.number }} · {{ document.policy.title }}{% endblock %}
+{% block sub %}Revised {{ document.policy.revised.strftime('%d %b %Y') }} · {{ document.pages|length }} {{ 'page' if document.pages|length == 1 else 'pages' }} · applies to {{ document.policy.programs|sort|join(', ') or 'no stated program' }}{% endblock %}
+{% block actions %}
+  {% if has_file %}<a class="button" href="/documents/{{ document.id }}/file" target="_blank">Open the PDF</a>{% endif %}
+{% endblock %}
+{% block crumbs %}<a href="/">reviews</a> / <a href="/policies">policies</a> / <b>{{ document.policy.number }}</b>{% endblock %}
+{% block main %}
+{% if not current %}
+<p class="note warn">This is an older revision. It is kept so past citations still open, and it is not searched.</p>
+{% endif %}
+<div class="split">
+  <ol class="rows">
+    <li class="outline-head">Searched for evidence</li>
+    {% for section, page in outline %}
+    <li><a href="#page-{{ page }}"><span class="label">p{{ page }}</span>{{ section|capitalize }}</a></li>
+    {% else %}
+    <li class="quiet pad">Nothing in this revision is searched.</li>
+    {% endfor %}
+    <li class="meta pad">Glossary, revision history and attachments are left out on purpose: they mention topics without committing to anything.</li>
+  </ol>
+  <div>
+    {% for text in document.pages %}
+    <section class="card sheet" id="page-{{ loop.index }}">
+      <header class="sheet-head">Page {{ loop.index }} of {{ document.pages|length }}</header>
+      <pre class="page">{{ text }}</pre>
+    </section>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

@@ -27,12 +27,13 @@ class ComplianceReview:
         self._store.save_extraction(document.id, extraction)
         for requirement in extraction.requirements:
             if only is None or requirement.label in only:
-                yield requirement, self._finding_for(requirement)
+                yield requirement, self.finding_for(requirement)
 
     def extraction(self, document: Document) -> Extraction | None:
         return self._store.extraction(document.id, Extraction)
 
-    def _finding_for(self, requirement: Requirement) -> Finding:
+    def finding_for(self, requirement: Requirement) -> Finding:
+        """The finding for one requirement: a decided one that still holds, or a fresh assessment. Saved either way."""
         finding = self._reusable(requirement) or self._assessor.assess(requirement)
         self._store.save_finding(finding, self._library.state())
         return finding

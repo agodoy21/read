@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}{{ document.name }} · Readily{% endblock %}
+{% from "icons.html" import icon %}
+{% block body_class %}wide{% endblock %}
+{% block icon %}{{ icon('review') }}{% endblock %}
+{% block heading %}{{ document.name }}{% endblock %}
+{% block sub %}<span class="progress">{{ read }} of {{ total }} read{% if running %} · working…{% endif %}</span>{% endblock %}
+{% block actions %}
+  {% if not running and read < total %}
+  <form method="post" action="/reviews/{{ document.id }}/run"><button class="primary">Run {{ total - read }} unassessed</button></form>
+  {% endif %}
+  <a class="button" href="/reviews/{{ document.id }}/export">{{ icon('export') }} Export</a>
+{% endblock %}
+{% block crumbs %}<a href="/">reviews</a> / <b>{{ document.name }}</b>{% endblock %}
+{% block main %}
+{% if notice %}<p class="note warn">{{ notice }}</p>{% endif %}
+{% if blocked %}<p class="note warn">{{ blocked }}</p>{% endif %}
+
+<nav class="chips">
+  {% for key, name, count in chips %}
+  <a class="chip {{ 'on' if key == filter }}" href="?filter={{ key }}">{{ name }} <b>{{ count }}</b></a>
+  {% endfor %}
+</nav>
+
+<div class="split">
+  <ol class="rows">
+    {% for row in rows %}
+    <li class="{{ 'here' if current and row.requirement.id == current.requirement.id }}">
+      <a href="?filter={{ filter }}&row={{ row.requirement.id }}">
+        <span class="label">{{ row.requirement.label or loop.index }}</span>
+        <span class="state {{ row.key }}">{{ row.status }}</span>
+        {% if row.decided %}<span class="done" title="Decided">✓</span>{% endif %}
+      </a>
+    </li>
+    {% else %}
+    <li class="quiet pad">Nothing here. Try another filter.</li>
+    {% endfor %}
+  </ol>
+
+  <article class="detail">
+    {% if not current %}
+      <p class="quiet">Pick a row on the left.</p>
+    {% else %}
+    {% set r = current.requirement %}
+    <h2>{{ r.label }} <span class="state {{ current.key }}">{{ current.status }}</span></h2>
+    <p class="requirement">{{ r.text }}</p>
+    {% if r.reference %}<p class="quiet">Reference: {{ r.reference }}</p>{% endif %}
+
+    {% if current.error %}
+      <p class="note warn">Could not assess this row: {{ current.error }}. This is not a "not found". Press Run to try again.</p>
+    {% elif not current.finding %}
+      <p class="quiet">{{ 'Waiting for its turn.' if current.waiting else 'Not assessed yet.' }}</p>
+    {% else %}
+    {% set f = current.finding %}
+    <ol class="claims">
+      {% for claim in f.claims %}
+      <li>
+        <p><b>{{ claim.text }}</b>
+          <span class="state {{ 'met' if claim.evidence else 'conflict' if claim.conflict else 'not_found' }}">
+            {{ 'found' if claim.evidence else 'conflict' if claim.conflict else 'not found' }}</span></p>
+        {% for kind, c in [('Evidence', claim.evidence), ('Conflict', claim.conflict)] if c %}
+        <blockquote class="{{ kind|lower }}">
+          “{{ c.quote }}”
+          <footer>{{ kind }} · {{ cite(c) }} ·
+            <a href="/documents/{{ c.document_id }}/pages/{{ c.page }}?quote={{ c.quote|urlencode }}" target="page">Open</a></footer>
+        </blockquote>
+        {% endfor %}
+      </li>
+      {% endfor %}
+    </ol>
+
+    {% if f.rationale %}<p class="rationale">{{ f.rationale }}</p>{% endif %}
+
+    {% if f.near_misses %}
+    <details>
+      <summary>Closest passages that were not accepted ({{ f.near_misses|length }})</summary>
+      {% for c in f.near_misses %}
+      <blockquote class="near">{{ c.quote }}…
+        <footer>{{ cite(c) }} · <a href="/documents/{{ c.document_id }}/pages/{{ c.page }}" target="page">Open</a></footer>
+      </blockquote>
+      {% endfor %}
+    </details>
+    {% endif %}
+
+    {% for question in f.term_questions %}
+    <form method="post" action="/terms" class="term">
+      <p>{{ question }}</p>
+      <input type="hidden" name="back" value="/reviews/{{ document.id }}?filter={{ filter }}&row={{ r.id }}">
+      <input name="term" placeholder="regulator's term" required>
+      <span>means the same as</span>
+      <input name="equivalent" placeholder="policy's term" required>
+      <button>Remember</button>
+    </form>
+    {% endfor %}
+
+    <form method="post" action="/reviews/{{ document.id }}/rows/{{ r.id }}/decision" class="decide">
+      <input type="hidden" name="filter" value="{{ filter }}">
+      <input name="note" placeholder="Note (optional)">
+      <button id="accept" class="primary" name="verdict" value="{{ f.verdict.value }}">Accept “{{ verdicts[f.verdict] }}” <kbd>A</kbd></button>
+      <span class="quiet">or change to</span>
+      {% for verdict, name in verdicts.items() if verdict != f.verdict %}
+      <button name="verdict" value="{{ verdict.value }}">{{ name }}</button>
+      {% endfor %}
+    </form>
+
+    {% if current.decisions %}
+    <h3>History</h3>
+    <ul class="history">
+      {% for d in current.decisions|reverse %}
+      <li>{{ d.decided_at.strftime('%d %b %Y %H:%M') }} · <b>{{ verdicts[d.verdict] }}</b>{% if d.note %} · {{ d.note }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% endif %}
+
+    <p class="moves">
+      {% if previous %}<a id="prev" href="?filter={{ filter }}&row={{ previous }}">← Previous <kbd>K</kbd></a>{% endif %}
+      {% if following %}<a id="next" href="?filter={{ filter }}&row={{ following }}">Next <kbd>J</kbd> →</a>{% endif %}
+    </p>
+    {% endif %}
+  </article>
+</div>
+
+<script>
+  document.addEventListener('keydown', (event) => {
+    if (event.target.matches('input, textarea, select') || event.metaKey || event.ctrlKey || event.altKey) return;
+    const target = { j: 'next', k: 'prev', a: 'accept' }[event.key.toLowerCase()];
+    const element = target && document.getElementById(target);
+    if (element) { event.preventDefault(); element.click(); }
+  });
+  {% if running %}
+  // Rows appear as they finish. Do not reload while she is typing a note.
+  setInterval(() => { if (!document.activeElement.matches('input, textarea')) location.reload(); }, 3000);
+  {% endif %}
+</script>
+{% endblock %}
