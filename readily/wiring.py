@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from collections.abc import Collection
 from pathlib import Path
@@ -18,6 +19,8 @@ from readily.core.verify import QuoteVerifier
 from readily.infra.claude import ClaudeModel
 from readily.infra.jev import JevModel
 from readily.infra.store import Store
+
+log = logging.getLogger(__name__)
 
 DECIDES = ("rank", "second", "conflict")  # the uses of the decision model; each can be switched on alone
 PARTS = (*DECIDES, "sentences")  # everything that can be switched on; "sentences" searches by the sentence and needs no model
@@ -38,7 +41,13 @@ def decision_model(settings: Settings = SETTINGS) -> DecisionModel:
 
 def cutoffs() -> Cutoffs:
     """The cut-offs `calibrate` saved, or the defaults."""
-    return Cutoffs(**json.loads(CUTOFFS.read_text())) if CUTOFFS.exists() else Cutoffs()
+    if not CUTOFFS.exists():
+        return Cutoffs()
+    try:
+        return Cutoffs(**json.loads(CUTOFFS.read_text()))
+    except (ValueError, TypeError) as error:  # a damaged file must not stop a review, and the defaults are safe
+        log.warning("%s could not be used (%s); the default cut-offs stand in", CUTOFFS, error)
+        return Cutoffs()
 
 
 def save_cutoffs(found: Cutoffs) -> Path:

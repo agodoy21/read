@@ -1,4 +1,4 @@
-"""What a server needs: a password at the door, a health check, and one place for what must be kept."""
+"""What a server needs: a health check, one place for what must be kept, and a password for whoever wants one."""
 
 import subprocess
 import sys
@@ -41,11 +41,18 @@ def test_only_a_well_formed_header_with_the_password_is_let_in():
     assert not knows("Basic not-base64!", "open sesame") and not knows("", "open sesame")
 
 
-def test_it_will_not_serve_beyond_this_machine_without_a_password(tmp_path, monkeypatch):
+def test_it_serves_where_it_is_told_and_says_so_when_that_is_beyond_this_machine_with_no_password(tmp_path, monkeypatch, caplog):
+    served = {}
     monkeypatch.setattr("readily.cli.load_keys", lambda: None)
+    monkeypatch.setattr("uvicorn.run", lambda app, **where: served.update(where))  # the server itself is not started
     monkeypatch.delenv("READILY_PASSWORD", raising=False)
-    with pytest.raises(SystemExit, match="without a password"):
-        main(["--db", str(tmp_path / "t.sqlite"), "serve", "--host", "0.0.0.0"])
+    main(["--db", str(tmp_path / "t.sqlite"), "serve", "--host", "0.0.0.0", "--port", "10000"])
+    assert served == {"host": "0.0.0.0", "port": 10000}
+    assert "with no password" in caplog.text and "READILY_PASSWORD" in caplog.text  # her choice, and it is in the log
+
+    caplog.clear()
+    main(["--db", str(tmp_path / "t.sqlite"), "serve"])
+    assert served == {"host": "127.0.0.1", "port": 8787} and "password" not in caplog.text  # on her own machine there is nothing to say
 
 
 def test_what_must_be_kept_lives_in_one_place_named_by_the_environment():
@@ -60,5 +67,5 @@ def test_the_blueprint_starts_the_app_the_way_the_app_expects():
     assert "--host 0.0.0.0 --port $PORT" in service["startCommand"] and service["healthCheckPath"] == "/healthz"
     settings = {entry["key"]: entry for entry in service["envVars"]}
     assert settings["READILY_HOME"]["value"] == service["disk"]["mountPath"]  # what is kept is kept on the disk
-    assert settings["READILY_PASSWORD"] == {"key": "READILY_PASSWORD", "generateValue": True}
+    assert "READILY_PASSWORD" not in settings  # no password is asked for unless she adds one
     assert all(settings[key] == {"key": key, "sync": False} for key in ("ANTHROPIC_API_KEY", "TYPESAFE_API_KEY"))  # no secret is written down

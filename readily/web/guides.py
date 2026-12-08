@@ -7,6 +7,7 @@ review page, whose rows are the Guide's obligations on the plan.
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -26,8 +27,11 @@ from readily.core.screen import GuideScreen, Refused
 from readily.core.sources import NOT_READ, TABLE, UNVERIFIED, Extraction, SectionResult
 from readily.core.verify import find_ignoring_layout
 from readily.domain import Citation, Document, Guide, Passage, Requirement, Verdict
+from readily.errors import ReadilyError, report, said
 from readily.infra.store import Store
 from readily.web.remembered import Remembered
+
+log = logging.getLogger(__name__)
 
 # How the obligations can be narrowed. Every one but "everyone" means "on the plan, and …".
 FILTERS = {
@@ -139,8 +143,9 @@ class Readings:
             return
         try:
             reader = self._reader()
-        except RuntimeError as error:
-            self._stopped[document_id] = str(error)
+        except (RuntimeError, ReadilyError) as error:  # no key, or a model that cannot be set up
+            self._stopped[document_id] = said(error)
+            log.warning("guide %s was not read: %s", document_id[:8], error)
             return
         self._stopped.pop(document_id, None)
         self._running[document_id] = reader
@@ -169,10 +174,13 @@ class Readings:
             failed = [section for section in extraction.sections if section.unread]
             if failed and len(failed) == len(extraction.sections):  # a reading with nothing read is not a reading
                 self._stopped[document_id] = f"Nothing could be read: {failed[0].failure}. Nothing was kept. Press Read to try again once that is fixed."
+                log.warning("guide %s: none of %d passages could be read: %s", document_id[:8], len(failed), failed[0].failure)
             else:
                 self._store.save_extraction(document_id, extraction)
+                log.info("guide %s: read, %d of %d passages could not be read", document_id[:8], len(failed), len(extraction.sections))
         except Exception as error:  # a failed passage is kept inside the reading; this is the whole reading failing
-            self._stopped[document_id] = f"The reading stopped: {error}. Nothing was kept. Press Read to try again."
+            why = report(log, f"guide {document_id[:8]}: the reading stopped", error)
+            self._stopped[document_id] = f"The reading stopped: {why}. Nothing was kept. Press Read to try again."
         finally:
             self._running.pop(document_id, None)
 

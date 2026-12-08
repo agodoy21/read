@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
@@ -12,6 +13,8 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 
 from readily.core.decide import DecisionError
+
+log = logging.getLogger(__name__)
 
 
 class JevModel:
@@ -52,8 +55,10 @@ class JevModel:
         for attempt in range(6):
             try:
                 return self._post(body)
-            except _Busy:
-                time.sleep(min(30, 2**attempt))
+            except _Busy as busy:
+                wait = min(30, 2**attempt)
+                log.warning("the decision model is busy (%s); try %d of 6, waiting %ds", busy.__cause__ or "no reply", attempt + 1, wait)
+                time.sleep(wait)
         raise DecisionError("the decision model stayed busy after six tries")
 
     def _http(self, body: dict) -> dict:
@@ -71,6 +76,8 @@ class JevModel:
             raise DecisionError(f"the decision model answered {error.code}: {error.read()[:200].decode(errors='replace')}") from error
         except (urllib.error.URLError, TimeoutError) as error:
             raise _Busy from error
+        except ValueError as error:  # it answered, and not in JSON
+            raise DecisionError("the decision model's reply could not be read") from error
 
 
 class _Busy(Exception):

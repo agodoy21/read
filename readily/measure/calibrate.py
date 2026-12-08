@@ -14,10 +14,11 @@ from dataclasses import dataclass
 from readily.core.decide import STATES, Cutoffs, DecisionModel, fit
 from readily.core.ingest import sentences
 from readily.domain import Requirement
+from readily.errors import ReadilyError
 from readily.infra.store import Store
 
 
-class NothingToCalibrate(Exception):
+class NothingToCalibrate(ReadilyError):
     """One of the two groups is empty, so no cut-off can be read off. The message says which, and what to do."""
 
 

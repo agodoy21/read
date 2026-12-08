@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Collection, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -10,7 +11,10 @@ from readily.core.assess import Assessor
 from readily.core.library import Library
 from readily.core.sources import Extraction, RequirementSource
 from readily.domain import Document, Finding, Requirement, Verdict
+from readily.errors import report
 from readily.infra.store import Store
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -33,7 +37,7 @@ def assess_all(assess: Callable[[Requirement], Finding], requirements: Sequence[
         try:
             return Assessed(requirement, assess(requirement))
         except Exception as error:  # a failed requirement is a result too, and never an answer
-            return Assessed(requirement, None, str(error) or type(error).__name__)
+            return Assessed(requirement, None, report(log, f"could not assess {requirement.label or requirement.id}", error))
 
     with ThreadPoolExecutor(workers) as pool:
         yield from pool.map(one, requirements)

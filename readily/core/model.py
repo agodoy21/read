@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Protocol, TypeVar
 
+from readily.errors import ReadilyError
+
 T = TypeVar("T")
 
 
@@ -18,5 +20,5 @@ class LanguageModel(Protocol):
         """Return the model's reply parsed into `answer`. Raises if it does not fit."""
 
 
-class ModelError(Exception):
+class ModelError(ReadilyError):
     """The model could not give a usable reply. The message says why and what to do."""

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 from collections import Counter
 from pathlib import Path
@@ -14,6 +15,7 @@ from readily.core.search import KeywordRetriever
 from readily.core.tags import SentenceTagger
 from readily.infra.store import Store
 
+log = logging.getLogger(__name__)
 THIS_MACHINE = ("127.0.0.1", "localhost", "::1")
 
 
@@ -38,7 +40,7 @@ def register(commands) -> None:
 
     parser = commands.add_parser("serve", help="open the web pages")
     add_extras(parser)
-    parser.add_argument("--host", default="127.0.0.1", help="the address to listen on; any but this machine's needs READILY_PASSWORD")
+    parser.add_argument("--host", default="127.0.0.1", help="the address to listen on; 0.0.0.0 on a server")
     parser.add_argument("--port", type=int, default=8787)
     parser.set_defaults(handler=serve)
 
@@ -99,6 +101,6 @@ def serve(args: argparse.Namespace, store: Store) -> None:
     from readily.web.app import create_app
 
     password = os.environ.get("READILY_PASSWORD")
-    if args.host not in THIS_MACHINE and not password:  # the pages show the policies and can spend the model key
-        raise SystemExit("Not serving beyond this machine without a password. Set READILY_PASSWORD, or leave --host as it is.")
+    if args.host not in THIS_MACHINE and not password:  # her choice to make, and worth one line in the log
+        log.warning("serving on %s with no password: anyone with the address can read the policies and spend the model key. Set READILY_PASSWORD to ask for one", args.host)
     uvicorn.run(create_app(store, parts=args.parts, password=password), host=args.host, port=args.port)

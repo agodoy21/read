@@ -12,9 +12,10 @@ from dataclasses import dataclass
 from readily.core.ingest import PdfLoader
 from readily.core.sources import Extraction, QuestionnaireParser, obliging
 from readily.domain import Document
+from readily.errors import ReadilyError
 
 
-class Refused(Exception):
+class Refused(ReadilyError):
     """The upload is not a form this tool can read. The message is shown to the analyst as it is."""
 
 

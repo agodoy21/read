@@ -14,6 +14,7 @@ import csv
 import hashlib
 import io
 import json
+import logging
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
@@ -21,7 +22,11 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
+from readily import errors
 from readily.domain import Citation, Finding, Requirement, Verdict
+from readily.errors import ReadilyError
+
+log = logging.getLogger(__name__)
 
 COLUMNS = ("question", "split", "verdict", "policy", "page", "note", "text")
 
@@ -50,7 +55,7 @@ class Label:
     note: str = ""
 
 
-class LabelError(ValueError):
+class LabelError(ReadilyError, ValueError):
     """The answer key has a line that cannot be used. The message names the line."""
 
 
@@ -327,7 +332,8 @@ class Evaluation:
         """One failed question must not stop the run, and must never pass as an answer."""
         try:
             return self._assess(requirement)
-        except Exception:
+        except Exception as error:
+            errors.report(log, f"could not assess {requirement.label or requirement.id}", error)
             return None
 
 

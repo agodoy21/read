@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import threading
 from collections import Counter
@@ -17,6 +18,9 @@ from readily.core.ingest import PdfLoader, Sectioner
 from readily.core.model import LanguageModel, ModelError
 from readily.core.verify import QuoteVerifier, squash
 from readily.domain import Citation, Document, Passage, Requirement
+from readily.errors import ReadilyError, report
+
+log = logging.getLogger(__name__)
 
 _OBLIGING = re.compile(r"\b(must|shall|required to|may not)\b", re.I)
 _SENTENCE_END = re.compile(r"(?<=[.;!?])\s+(?=[A-Z(])")
@@ -61,7 +65,7 @@ class RequirementSource(Protocol):
     def requirements(self, document: Document) -> Extraction: ...
 
 
-class ExtractionError(Exception):
+class ExtractionError(ReadilyError):
     """The model returned neither obligations nor a reason for having none."""
 
 
@@ -114,6 +118,7 @@ class GuideExtractor:
         try:
             return self._read(passage)
         except (ModelError, ExtractionError) as error:
+            report(log, f"page {passage.page} could not be read", error)
             return SectionResult(passage.section, passage.page, "(Updated" in passage.text, (), f"{NOT_READ} ({error})")
         finally:
             with self._counting:

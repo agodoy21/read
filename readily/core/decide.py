@@ -25,6 +25,7 @@ from readily.core.model import LanguageModel
 from readily.core.search import Retriever
 from readily.core.verify import QuoteVerifier
 from readily.domain import Citation, Claim, Closest, Passage, Requirement
+from readily.errors import ReadilyError
 from readily.infra.store import Store
 
 STATES = "Does this sentence state that: {}?"
@@ -42,7 +43,7 @@ class DecisionModel(Protocol):
         """For one question, how likely the answer is yes for each text."""
 
 
-class DecisionError(Exception):
+class DecisionError(ReadilyError):
     """The decision model could not give a usable answer. The message says why."""
 
 

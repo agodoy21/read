@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% block title %}{{ heading }} · Readily{% endblock %}
+{% block icon %}{{ icon('page') }}{% endblock %}
+{% block heading %}{{ heading }}{% endblock %}
+{% block sub %}{{ message }}{% endblock %}
+{% block crumbs %}<a href="/">readiness</a> / <b>{{ status }}</b>{% endblock %}
+{% block main %}
+<section class="card">
+  <p class="empty">{% if reference %}Reference <b>{{ reference }}</b>: quote it, and the log shows what happened.<br>{% endif %}<a href="/">Back to Readiness</a></p>
+</section>
+{% endblock %}

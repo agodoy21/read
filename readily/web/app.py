@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import os
 import re
 import threading
@@ -34,11 +35,15 @@ from readily.core.screen import FormScreen, Refused
 from readily.core.search import Glossary, KeywordRetriever, PinnedPolicies, likely_policies
 from readily.core.sources import Extraction, QuestionnaireParser
 from readily.domain import Citation, Decision, Document, Finding, Guide, PolicyHeader, Requirement, Verdict
+from readily.errors import ReadilyError, report, said
 from readily.infra.store import Store
 from readily.web.commitments import add_commitment_routes
+from readily.web.errors import add_error_pages
 from readily.web.gate import HEALTH, add_gate
 from readily.web.guides import GuideReader, Readings, add_guide_routes, scopes_of
 from readily.web.remembered import Remembered
+
+log = logging.getLogger(__name__)
 
 # The tool never says "compliant". It says what it found; the analyst decides.
 LABELS = {
@@ -124,8 +129,9 @@ class Runs:
             return
         try:
             review = self._review(document_id)
-        except RuntimeError as error:
-            self._blocked[document_id] = str(error)
+        except (RuntimeError, ReadilyError) as error:  # no key, or a model that cannot be set up: say so beside the Run button
+            self._blocked[document_id] = said(error)
+            log.warning("review %s was not started: %s", document_id[:8], error)
             return
         self._blocked.pop(document_id, None)
         self._running.add(document_id)
@@ -144,16 +150,25 @@ class Runs:
         return self._errors.get(requirement_id)
 
     def _work(self, document_id: str, review: ComplianceReview, only: Collection[str] | None) -> None:
+        waiting: list[Requirement] = []
         try:
             wanted = [r for r in self._requirements(document_id) if only is None or r.id in only]
             waiting = [r for r in wanted if not self._store.finding(r.id)]
             self._queued |= {r.id for r in waiting}
+            log.info("review %s: assessing %d rows, %d at a time", document_id[:8], len(waiting), self._workers)
+            failed = 0
             for result in assess_all(review.finding_for, waiting, self._workers):
                 self._queued.discard(result.requirement.id)
                 if result.error:  # one failed row does not stop the rest, and never passes as "not found"
                     self._errors[result.requirement.id] = result.error
+                    failed += 1
                 else:
                     self._errors.pop(result.requirement.id, None)
+            log.info("review %s: finished, %d of %d rows could not be assessed", document_id[:8], failed, len(waiting))
+        except Exception as error:  # the run itself failed, not one row of it. A thread that dies silently looks like a run that never ends
+            why = report(log, f"review {document_id[:8]} stopped", error)
+            self._blocked[document_id] = f"The run stopped: {why}. Finished rows are kept. Press Run to go on."
+            self._queued -= {r.id for r in waiting}
         finally:
             self._running.discard(document_id)
 
@@ -176,11 +191,12 @@ def create_app(
     password: str | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Readily · Every answer, proven on the page")
-    if password:
-        add_gate(app, password)
     here = Path(__file__).parent
     app.mount("/static", StaticFiles(directory=here / "static"), name="static")
     pages = Jinja2Templates(directory=here / "templates")
+    add_error_pages(app, pages)
+    if password:  # added last, so it stands in front of everything else
+        add_gate(app, password)
     library = wiring.library(store)
     library.fill_commitments()  # a library loaded before commitments existed is read into them now; it takes under a second
     # The real reviewer needs a key. Say so before she starts, not after.
@@ -300,9 +316,17 @@ def create_app(
     def add_policies(files: list[UploadFile]):
         outcomes: Counter[str] = Counter()
         for upload in files:
-            document = PdfLoader().load(save_upload(upload, data / "policies"))
+            path = save_upload(upload, data / "policies")
+            try:
+                document = PdfLoader().load(path)
+            except Exception as error:  # the PDF reader raises many kinds; to her they all mean this file is not a policy
+                path.unlink(missing_ok=True)
+                log.warning("policy upload %s could not be read: %s", path.name, said(error))
+                outcomes["skipped (not a readable PDF)"] += 1
+                continue
             outcomes["skipped (no policy header)" if document.policy is None else library.add(document).value] += 1
         note = ", ".join(f"{count} {outcome}" for outcome, count in outcomes.items())
+        log.info("policies added: %s", note or "none")
         return RedirectResponse(f"/policies?note={url_quote(note)}", 303)
 
     @app.get("/policies")

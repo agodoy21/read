@@ -18,11 +18,10 @@ services:
       name: readily
       mountPath: /var/readily
       sizeGB: 1
+    # No password is asked for. To ask for one, add READILY_PASSWORD on the service's Environment page.
     envVars:
       - key: READILY_HOME  # the database and data/ live on the disk
         value: /var/readily
-      - key: READILY_PASSWORD  # the app will not serve without one; read it in the dashboard after the first deploy
-        generateValue: true
       - key: ANTHROPIC_API_KEY  # asked for once, when the Blueprint is created; never written here
         sync: false
       - key: TYPESAFE_API_KEY  # optional: the decision model
