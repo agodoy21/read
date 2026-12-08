@@ -1,1 +1,274 @@
-# read
+# Readily Module
+
+A requirement checker for compliance analysts at Medi-Cal managed care plans.
+
+Give it a regulator's Submission Review Form, and it checks every question against the plan's policies (P&Ps). For each question it shows where the policies answer it, with the exact quote and the page, or says plainly that nothing was found. The analyst decides every row.
+
+It is built for someone who would rather be slow than wrong: **the tool never states compliance, and it never shows a quote that code has not found on the page it cites.**
+
+| | |
+|---|---|
+| Status | Working prototype. The form check runs end to end from the command line and the web pages. Guide extraction runs from the command line |
+| Stack | Python 3.12, `uv`, SQLite, FastAPI with server-rendered pages. No front-end build |
+| Model | One language model behind a single interface, used to split requirements and to propose quotes. It never names a verdict |
+| Tests | 60, none of which calls a real model |
+
+---
+
+## Contents
+
+- [The problem](#the-problem)
+- [How it works](#how-it-works)
+- [Quick start](#quick-start)
+- [Using your own files](#using-your-own-files)
+- [The web pages](#the-web-pages)
+- [Commands](#commands)
+- [Design](#design)
+- [Testing](#testing)
+- [Results so far](#results-so-far)
+- [Known limits](#known-limits)
+- [What comes next](#what-comes-next)
+- [Data, secrets and brand](#data-secrets-and-brand)
+
+---
+
+## The problem
+
+An analyst receives a form of 60 to 200 questions such as *"Does your P&P state that you will respond to retrospective requests within 14 days?"* She has to find the passage in roughly 300 policy documents that proves it, copy the quote and cite the page. It takes days, because:
+
+- The regulator's words and the policy's words differ ("retrospective request" against "post-service review").
+- The answer may sit in a different policy than expected.
+- A sentence two pages later may contradict the one she found.
+- A wrong answer becomes a regulatory finding.
+
+Regulators also publish long Policy Guides written as narrative. Every obligation buried in them has to be pulled out and checked against the policies before the form ever arrives.
+
+Both jobs are the same job: **a requirement that needs a quote and a page.** One engine serves both.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Form or Guide] --> B[Requirements]
+    B --> C[Claims<br/>one checkable point each]
+    C --> D[Search current<br/>policy revisions]
+    D --> E[Model offers a quote<br/>per claim]
+    E --> F{Quote found on<br/>the cited page?}
+    F -- yes --> G[Claim proven]
+    F -- no --> H[Quote discarded]
+    G --> I[Verdict by counting]
+    H --> I
+    I --> J[Analyst accepts<br/>or changes]
+```
+
+1. **Requirements.** A form is parsed in code, one requirement per question. A Guide is read section by section by the model, and every section must come back with its obligations or with a reason it has none.
+2. **Claims.** A requirement is split into the separate points a policy would have to state. A compound question is met only if every point is.
+3. **Search.** Each claim is searched for in its own right, across the current revision of every policy that applies to Medi-Cal. Only the PURPOSE, POLICY and PROCEDURE sections are searched; a glossary mentions a topic without committing to anything.
+4. **Quotes.** The model may offer one quote per claim, and one conflicting quote.
+5. **Proof.** Code looks for each quote on the cited page, ignoring the line breaks and split words that PDF extraction leaves behind. A quote that is not there is discarded.
+6. **Verdict.** Counting, not opinion:
+
+   | Proven claims | Verdict | Shown as |
+   |---|---|---|
+   | All | `met` | Evidence found |
+   | Some | `partial` | Partly found |
+   | None | `not_found` | Not found |
+   | Any proven conflict | `conflict` | Conflict |
+
+7. **Decision.** The analyst accepts or changes each row, with a note. Decisions are appended, never overwritten.
+
+Code can lower a verdict. It can never raise one.
+
+## Quick start
+
+Requires [uv](https://docs.astral.sh/uv/). No files and no model key are needed for this.
+
+```bash
+uv sync
+```
+
+```bash
+uv run python -m readily demo
+```
+
+```bash
+uv run python -m readily serve
+```
+
+Open <http://127.0.0.1:8787>. The demo adds two invented policies and a five-question review: one row of each verdict, and one left unassessed.
+
+## Using your own files
+
+**1. Add a model key.** Copy `.env.example` to `.env` and fill it in. `.env` is never committed.
+
+```bash
+cp .env.example .env
+```
+
+**2. Load the policies.** Point it at a folder of policy PDFs, or use *Add or update policies* in the web pages.
+
+```bash
+uv run python -m readily load data/policies
+```
+
+A policy is recognised by its header (number, title, revised date, the programs it applies to). Loading a revised policy replaces the old revision in search and keeps the old one on record.
+
+**3. Check a form.** Drop it on the Home page, or:
+
+```bash
+uv run python -m readily check "data/forms/Regulatory Questionnaire.pdf" --only Q1,Q2,Q3
+```
+
+Without `--only`, every question runs. Expect about 11 seconds a question.
+
+> If your shell sets `ANTHROPIC_BASE_URL`, API calls are redirected. Unset it before running.
+
+## The web pages
+
+Four screens, rendered on the server.
+
+| Screen | What it is for |
+|---|---|
+| **Home** | Library counts, starting a review by dropping a form, and the list of reviews |
+| **Review** | Filter chips, the list of rows, and one row at a time: its claims, each quote with policy and page, the closest passages that were not accepted, and the decision buttons |
+| **Export** | The gap list as CSV: what to write or update, one line per claim |
+| **Policies** | The current revision of every policy, filterable, and each policy's pages with the sections that are searched |
+
+Things it is careful about:
+
+- A row that could not be assessed is shown as **Could not assess**, never as "not found".
+- **Run** picks up only the rows that are still missing, so a stopped run loses nothing.
+- **Open** shows the page text with the quote marked. Because the verifier returns the page's own wording, marking it needs no fuzzy matching.
+- Undecided rows are exported as undecided, never as answers.
+- A banner warns when the policy quoted most does not cite the regulatory letter the form is about.
+
+Keys on the Review screen: `J` next, `K` previous, `A` accept.
+
+## Commands
+
+All take `--db <file>` (default `readily.sqlite`).
+
+| Command | Does | Needs the model |
+|---|---|---|
+| `load <folder>` | Adds a folder of policies to the library | No |
+| `search "<words>"` | Searches current policies | No |
+| `form <pdf>` | Lists the questions in a Submission Review Form | No |
+| `check <pdf> [--only Q1,Q2]` | Answers a form's questions from the policies | Yes |
+| `guide <pdf> [--workers 4]` | Lists the obligations in a Policy Guide | Yes |
+| `demo` | Adds an invented library and review | No |
+| `serve [--port 8787]` | Opens the web pages | Only to run a review |
+
+## Design
+
+Plain classes with one job each. Three interfaces carry all the flexibility; there are no base classes, registries or frameworks.
+
+| Interface | Why it exists |
+|---|---|
+| `LanguageModel` | Keeps the vendor in one file, and lets everything else be tested with a fake |
+| `RequirementSource` | How an input type is added. Two exist: the form parser and the Guide extractor |
+| `Retriever` | How search improves without touching the assessor |
+
+```
+readily/
+  domain.py     the data: Document, Passage, Citation, Requirement, Claim, Finding, Decision, Verdict
+  codec.py      data classes to and from JSON, and the JSON Schema a model reply must fit
+  ingest.py     PdfLoader (file to Document), Sectioner (Document to Passages)
+  library.py    which revision of each policy is current
+  store.py      SQLite. The only file with SQL
+  verify.py     QuoteVerifier: proves a quote is on its page. No model
+  search.py     KeywordRetriever (full-text search) and Glossary
+  sources.py    QuestionnaireParser, GuideExtractor, and the check for uncovered "must" sentences
+  assess.py     Assessor: one requirement to one Finding
+  review.py     ComplianceReview: runs a document, reusing decided findings when that is safe
+  model.py      the LanguageModel interface and its one real client
+  api.py        the web pages. Thin routes; objects are wired once
+  demo.py       an invented library and review
+  prompts/      the three prompts, as files
+  templates/    the pages
+  static/       one stylesheet and the logo
+tests/
+```
+
+### Rules the code keeps
+
+- **The model never names a verdict.** It offers quotes; code proves them and counts.
+- **A quote not on the page is discarded.** A claim the model skips is unproven.
+- **Nothing is skipped silently.** A Guide section returns obligations or a reason. Every "must", "shall" or "required" sentence must fall inside an extracted obligation or appear on an "unclaimed" list, and that check uses no model.
+- **Never cite a retired policy.** A policy number names the policy; the file hash names one revision. Only the latest revision is searched, and old ones are kept so past citations still open.
+- **Decisions are history.** Each one is appended. A decided row is reused only while the requirement text is unchanged and every revision it cites is still current; a decided "not found" is reused only while the whole library is unchanged.
+- **Findings say what produced them:** the model's name and a hash of the prompt files.
+
+### Identity by content
+
+Documents and requirements are identified by content hashes. "Has this changed?" is an equality check, an unchanged file is never reprocessed, and comparing two versions of a Guide is a set difference.
+
+## Testing
+
+```bash
+uv run pytest
+```
+
+60 tests pass; one more runs on a real form and is skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
+
+The tests that matter most:
+
+| Area | What is pinned |
+|---|---|
+| Quote verifier | Split words, line breaks, quote marks, a page off by one, an absent quote, a quote altered by one word |
+| Verdict | All, some and no claims proven, with and without a conflict |
+| Assessor | A model that invents a quote loses that claim and the verdict drops |
+| Library | New, unchanged, newer and older revisions; no passage from a superseded revision is ever returned |
+| Reuse | Unchanged, cited policy revised, library grown |
+| Web pages | A failed row shows as "Could not assess"; decisions are kept as history; the gap list never answers for an undecided row |
+
+## Results so far
+
+Measured on one sample library and one form, on 7 Dec 2026. These are small samples read by the author, not by a compliance professional. Treat them as a first look, not a benchmark.
+
+**Library:** 373 policies loaded, 251 applying to Medi-Cal, 2,762 searchable passages.
+
+**Form: 64 questions on a hospice letter**
+
+| Verdict | Questions |
+|---|---|
+| Evidence found | 6 |
+| Partly found | 18 |
+| Not found | 40 |
+| Conflict | 0 |
+
+- 216 claims, 44 with a proven quote. All 44 were rechecked and are word for word on the page cited.
+- On 15 questions never used for tuning: 12 agreed with a manual reading, 3 were debatable, none was wrong. All nine "not found" answers in that sample were confirmed by searching the full text of every policy.
+
+**Guide: one 145-page Policy Guide** (extraction only)
+
+- 151 of 151 passages read. 718 obligations, 532 of them on the plan. Every source quote verified on its page.
+- 21 of about 237 obliging sentences were left unclaimed, and are listed for a person to read.
+
+## Known limits
+
+- **Strict to a fault.** Many "not found" answers are real gaps, because the main policy predates the letter. Others are cases where the policy says it in different words.
+- **Conflicts are under-reported.** A deadline looser than the regulator's is not yet flagged.
+- **Keyword search only.** The index has no stemming, and the glossary starts empty.
+- **A quote cannot cross a page break.**
+- **Questions that point into the regulatory letter** ("the four listed considerations") cannot be answered without that letter, and say so.
+- **Guides are not yet checked against the policies**, and are not in the web pages.
+- **The filled PDF form** is not built; the export is the CSV gap list.
+- **Scanned PDFs** are not supported. The sample files all carry text.
+- **One user.** There are no logins.
+
+## What comes next
+
+In order of value to the analyst:
+
+1. Read the policy she expects in full for every question, and search the rest.
+2. For each unproven claim, show the closest statement the policy does make and why it falls short.
+3. Load the cited letter, and give the model the referenced page with each question.
+4. Check Guide obligations against the policies, starting with sections marked as updated.
+5. Stemming, a searched-scope line on every row, and quotes across a page break.
+6. A labelled set of 20 to 30 questions from someone who knows the subject. Without it, tuning is guesswork.
+
+## Data, secrets and brand
+
+- **Sample documents are not in this repository.** They live in `data/`, which is ignored, along with the database and every run output.
+- **The model key** lives in `.env`, which is ignored. Nothing reads a key from code.
+- **The logo** in `readily/static/` is Readily's. The headings use Fraunces as a stand-in for Readily's licensed display typeface, and both web fonts load from Google Fonts, so the pages need a connection to look as intended.
