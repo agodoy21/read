@@ -11,7 +11,7 @@ It is built for someone who would rather be slow than wrong: **the tool never st
 | Status | Working prototype. The form check runs end to end from the command line and the web pages. Guide extraction runs from the command line |
 | Stack | Python 3.12, `uv`, SQLite, FastAPI with server-rendered pages. No front-end build |
 | Model | One language model behind a single interface, used to split requirements and to propose quotes. It never names a verdict |
-| Tests | 186, none of which calls a real model |
+| Tests | 189, none of which calls a real model |
 
 ---
 
@@ -138,7 +138,7 @@ Eleven screens, rendered on the server.
 | **Home** | How the work fits together, the two tasks (review a Guide, review a questionnaire) with the newest few of each under way, and what is on file |
 | **Questionnaires** | Every questionnaire on file with how far it has got: questions, checked, decided, left to decide |
 | **Before a run** | What was read from the form (the count and the first questions), the policies to read in full, and how long the run should take |
-| **Review** | Filter chips, the list of rows, and one row at a time: its claims, each quote with policy and page, the closest passages that were not accepted, and the decision buttons |
+| **Review** | Two parts that are never mixed. **Decide** holds the rows she has not decided, filtered by what the tool found. **Summary** holds the rows she has decided, filtered by what she decided. Either way, one row at a time: its claims, each quote with policy and page, the closest passages that were not accepted, and the decision buttons |
 | **Guides** | The regulator's Guides and letters on file, with how many obligations fall on the plan and how many are still to write or update |
 | **One policy** | The policy read into its commitments: its sentences, one by one, exactly as written, each marked must, may or states, with what rests on it ("Relied on by: Q14"). A revised policy says which sentences went and which answers rested on them. The page text is one click away |
 | **Commitments** | A search across every policy: a few words in, sentences out, each with its policy and page. Her Ctrl-F, done once |
@@ -411,7 +411,7 @@ Documents and requirements are identified by content hashes. "Has this changed?"
 uv run pytest
 ```
 
-186 tests pass; three of them run on the real files and are skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
+189 tests pass; three of them run on the real files and are skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
 
 The tests that matter most:
 

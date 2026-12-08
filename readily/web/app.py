@@ -53,7 +53,7 @@ LABELS = {
     Verdict.CONFLICT: "Conflict",
 }
 PENDING = {"error": "Could not assess", "waiting": "Waiting", "not_run": "Not run yet"}
-FILTERS = ("todo", "met", "partial", "not_found", "conflict", "error", "all")
+VIEWS = ("decide", "summary")  # a review has two parts that are never mixed: the rows still to decide, and what she decided
 # What a decided row asks of the policy owners, in Alex's words: flag what needs to be written or updated.
 ACTIONS = {Verdict.NOT_FOUND: "write", Verdict.PARTIAL: "update", Verdict.CONFLICT: "fix"}
 NO_KEY = "No model key is set. Add ANTHROPIC_API_KEY to .env, restart, then press Run."
@@ -96,9 +96,6 @@ class Row:
     @property
     def status(self) -> str:
         return LABELS[self.verdict] if self.verdict else PENDING[self.key]
-
-    def matches(self, wanted: str) -> bool:
-        return wanted == "all" or (wanted == "todo" and not self.decided) or wanted == self.key
 
 
 class Runs:
@@ -412,13 +409,29 @@ def create_app(
         return RedirectResponse(f"/reviews/{document_id}", 303)
 
     @app.get("/reviews/{document_id}")
-    def review_page(request: Request, document_id: str, filter: str = "todo", row: str = ""):
+    def review_page(request: Request, document_id: str, view: str = "", filter: str = "all", row: str = ""):
+        """One review, in two parts: Decide holds the rows she has not decided, Summary the ones she has.
+
+        A row asked for by its id opens in the part it belongs to, so a link to a row never has to know which.
+        """
         rows = rows_of(document_id)
-        shown = [r for r in rows if r.matches(filter)]
-        current = next((r for r in rows if r.requirement.id == row), shown[0] if shown else None)
+        picked = next((r for r in rows if r.requirement.id == row), None)
+        left = sum(not r.decided for r in rows)
+        if picked:
+            summary = picked.decided
+        elif view in VIEWS:
+            summary = view == "summary"
+        else:
+            summary = bool(rows) and not left  # nothing is left to decide, so she lands on what she decided
+        mine = [r for r in rows if r.decided == summary]
+        counts = Counter(r.key for r in mine)
+        kinds = [verdict.value for verdict in LABELS] + [kind for kind in PENDING if counts[kind]]
+        wanted = filter if filter in kinds else "all"
+        shown = [r for r in mine if wanted in ("all", r.key)]
+        current = picked or (shown[0] if shown else None)
         ids = [r.requirement.id for r in shown]
         at = ids.index(current.requirement.id) if current and current.requirement.id in ids else -1
-        counts = Counter(r.key for r in rows) | Counter(todo=sum(not r.decided for r in rows), all=len(rows))
+        decided = Counter(r.verdict.value for r in rows if r.decided)
         guide = store.guide(document_id)
         asks = current.requirement if current and not guide else None
         return pages.TemplateResponse(
@@ -429,12 +442,16 @@ def create_app(
                 "guide": guide,
                 "source": traced(asks) if asks else None,  # the Guide page a form question cites
                 "earlier": earlier_decision(guide, current.requirement) if current else None,
+                "view": "summary" if summary else "decide",
                 "rows": shown,
                 "current": current,
                 "previous": ids[at - 1] if at > 0 else None,
                 "following": ids[at + 1] if 0 <= at < len(ids) - 1 else None,
-                "filter": filter,
-                "chips": [(f, LABELS.get(_verdict(f)) or {"todo": "To do", "error": "Could not assess", "all": "All"}[f], counts[f]) for f in FILTERS],
+                "filter": wanted,
+                # In Decide the kinds are what the tool found; in Summary they are what she decided. The counts are of that part only.
+                "chips": [("all", "All", len(mine))] + [(kind, LABELS.get(_verdict(kind)) or PENDING[kind], counts[kind]) for kind in kinds],
+                "left": left,
+                "standing": [(verdict.value, name, decided[verdict.value]) for verdict, name in LABELS.items()] + [("unchecked", "Not decided", left)],
                 "read": sum(r.finding is not None for r in rows),
                 "total": len(rows),
                 "running": runs.running(document_id),
@@ -451,12 +468,20 @@ def create_app(
         return RedirectResponse(f"/reviews/{document_id}", 303)
 
     @app.post("/reviews/{document_id}/rows/{requirement_id}/decision")
-    def decide(document_id: str, requirement_id: str, verdict: Verdict = Form(), note: str = Form(""), filter: str = Form("todo")):
+    def decide(document_id: str, requirement_id: str, verdict: Verdict = Form(), note: str = Form(""), filter: str = Form("all"), view: str = Form("decide")):
+        """Record her decision, then show what comes next: the next row to decide, or the summary once none is left."""
         store.record_decision(Decision(requirement_id, verdict, note.strip(), datetime.now(UTC)))
+        here = f"/reviews/{document_id}"
+        if view == "summary":  # a decision changed in the summary stays in view
+            return RedirectResponse(f"{here}?row={requirement_id}", 303)
         rows = rows_of(document_id)
         at = next(i for i, r in enumerate(rows) if r.requirement.id == requirement_id)
-        undecided = (r.requirement.id for r in rows[at + 1 :] + rows[:at] if not r.decided)
-        return RedirectResponse(f"/reviews/{document_id}?filter={filter}&row={next(undecided, requirement_id)}", 303)
+        undecided = [r for r in rows[at + 1 :] + rows[:at] if not r.decided]
+        if not undecided:
+            return RedirectResponse(f"{here}?view=summary", 303)
+        alike = next((r for r in undecided if r.key == filter), None)  # she was working through one kind: stay in it while it lasts
+        following = alike or undecided[0]
+        return RedirectResponse(f"{here}?filter={filter if alike else 'all'}&row={following.requirement.id}", 303)
 
     @app.post("/terms")
     def confirm_term(term: str = Form(), equivalent: str = Form(), back: str = Form("/")):

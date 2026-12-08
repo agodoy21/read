@@ -18,24 +18,49 @@
 {% if notice %}<p class="note warn">{{ notice }}</p>{% endif %}
 {% if blocked %}<p class="note warn">{{ blocked }}</p>{% endif %}
 
+{#- A review has two parts, and they are never mixed. Decide: the rows she has not decided, by what the tool found.
+    Summary: the rows she has decided, by what she decided. A row is in exactly one of them. -#}
+{% set done = total - left %}
+<nav class="stages" aria-label="The two parts of a review">
+  <a class="stage {{ 'on' if view == 'decide' }}" href="?view=decide" data-tip="{{ tips.todo }}"><i class="step">1</i><b>Decide</b><span class="meta">{{ left }} left</span></a>
+  <a class="stage {{ 'on' if view == 'summary' }}" href="?view=summary" data-tip="{{ tips.decided }}"><i class="step">2</i><b>Summary</b><span class="meta">{{ done }} decided</span></a>
+  <span class="made" role="img" aria-label="{{ done }} of {{ total }} decided"><span class="meta">{{ done }} of {{ total }} decided</span><span class="bar" style="--done: {{ (100 * done / total)|round(1) if total else 0 }}%"></span></span>
+</nav>
+
+{% if view == 'summary' and done %}
+<section class="standing">
+  <p class="standing-words">You decided <b>{{ done }}</b> of {{ total }}{% if left %}. <a href="?view=decide">{{ left }} still to decide</a>{% endif %}.</p>
+  <div class="line" role="img" aria-label="What you decided">
+    {% for key, name, count in standing if count %}<span class="{{ key }}" style="flex-grow: {{ count }}" data-tip="{{ count }} {{ name|lower }}"></span>{% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if not rows and filter == 'all' %}
+<section class="card"><p class="empty">
+  {% if view == 'summary' %}Nothing decided yet. What you decide under Decide is gathered here, and it is what the export holds.<br><a href="?view=decide">Go to Decide</a>
+  {% elif total %}Every row is decided.<br><a href="?view=summary">See the summary</a>
+  {% else %}This review has no rows.{% endif %}
+</p></section>
+{% else %}
 <nav class="chips">
+  <span class="says">{{ 'You decided' if view == 'summary' else 'The tool found' }}</span>
   {% for key, name, count in chips %}
-  <a class="chip {{ 'on' if key == filter }}" href="?filter={{ key }}"{% if tips[key] %} data-tip="{{ tips[key] }}"{% endif %}>{{ name }} <b>{{ count }}</b></a>
+  <a class="chip {{ 'on' if key == filter }}" href="?view={{ view }}&filter={{ key }}"{% if tips[key] %} data-tip="{{ tips[key] }}"{% endif %}>{% if key != 'all' %}<i class="dot {{ key }}"></i>{% endif %}{{ name }} <b>{{ count }}</b></a>
   {% endfor %}
 </nav>
 
-<div class="split">
+<div class="split review {{ 'long' if guide }}">
   <ol class="rows {{ 'long' if guide }}">
     {% for row in rows %}
     <li class="{{ 'here' if current and row.requirement.id == current.requirement.id }}">
-      <a href="?filter={{ filter }}&row={{ row.requirement.id }}">
+      <a href="?filter={{ filter }}&row={{ row.requirement.id }}" title="{{ row.requirement.label }}: {{ row.status }}">
         <span class="label">{{ row.requirement.label or loop.index }}</span>
-        <span class="state {{ row.key }}">{{ row.status }}</span>
-        {% if row.decided %}<span class="done" title="Decided">✓</span>{% endif %}
+        <i class="dot {{ row.key }}"></i><span class="what">{{ row.status }}</span>
       </a>
     </li>
     {% else %}
-    <li class="quiet pad">Nothing here. Try another filter.</li>
+    <li class="quiet pad">None of this kind.</li>
     {% endfor %}
   </ol>
 
@@ -44,7 +69,9 @@
       <p class="quiet">Pick a row on the left.</p>
     {% else %}
     {% set r = current.requirement %}
-    <h2>{{ r.label }} <span class="state {{ current.key }}" data-tip="{{ tips[current.key] }}">{{ current.status }}</span></h2>
+    <h2>{{ r.label }}
+      {% if current.decided or current.finding %}<span class="by">{{ 'You decided' if current.decided else 'The tool found' }}</span>{% endif %}
+      <span class="state {{ current.key }}" data-tip="{{ tips[current.key] }}">{{ current.status }}</span></h2>
     <p class="requirement">{{ r.text }}</p>
     {% if guide %}
     <blockquote class="near">“{{ r.source.quote }}”
@@ -129,12 +156,22 @@
     {% endif %}
     <form method="post" action="/reviews/{{ document.id }}/rows/{{ r.id }}/decision" class="decide">
       <input type="hidden" name="filter" value="{{ filter }}">
+      <input type="hidden" name="view" value="{{ view }}">
+      {% if current.decided %}
+      <p class="yours">You decided <b>{{ verdicts[current.verdict] }}</b>. The tool found {{ verdicts[f.verdict]|lower }}.</p>
+      <input name="note" placeholder="Why it changed (optional)">
+      <span class="quiet">Change it to</span>
+      {% for verdict, name in verdicts.items() if verdict != current.verdict %}
+      <button name="verdict" value="{{ verdict.value }}">{{ name }}</button>
+      {% endfor %}
+      {% else %}
       <input name="note" placeholder="Note (optional)">
       <button id="accept" class="primary" name="verdict" value="{{ f.verdict.value }}">Accept “{{ verdicts[f.verdict] }}” <kbd>A</kbd></button>
       <span class="quiet">or change to</span>
       {% for verdict, name in verdicts.items() if verdict != f.verdict %}
       <button name="verdict" value="{{ verdict.value }}">{{ name }}</button>
       {% endfor %}
+      {% endif %}
     </form>
 
     {% if current.decisions %}
@@ -154,6 +191,7 @@
     {% endif %}
   </article>
 </div>
+{% endif %}
 
 <script>
   document.addEventListener('keydown', (event) => {

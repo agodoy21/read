@@ -270,3 +270,40 @@ def test_a_revised_policy_says_which_sentences_went_and_which_answers_rested_on_
     assert "This revision removed 1 commitment and added 1 since the one of 01 Sep 2024." in note
     assert "1 answer rested on a sentence that went: Demo hospice form (APL 99-001), Q2. It needs another look." in note
     assert "This is an older revision" in client.get("/policies/demo-EX.100").text
+
+
+def test_a_review_has_two_parts_and_a_row_is_in_exactly_one_of_them(client):
+    decide = words(client.get(f"/reviews/{FORM_ID}").text)
+    assert "1Decide5 left" in decide and "2Summary0 decided" in decide and "0 of 5 decided" in decide
+    assert "The tool found All 5 Evidence found 1 Partly found 1 Not found 1 Conflict 1 Not run yet 1" in decide  # what the tool found, never a decision
+    assert "Nothing decided yet." in client.get(f"/reviews/{FORM_ID}?view=summary").text
+
+    client.post(f"/reviews/{FORM_ID}/rows/demo-q3/decision", data={"verdict": "partial"})
+    decide = client.get(f"/reviews/{FORM_ID}?view=decide")
+    assert "1Decide4 left" in words(decide.text) and "row=demo-q3" not in decide.text  # a decided row has left the queue
+    summary = client.get(f"/reviews/{FORM_ID}?view=summary")
+    said = words(summary.text)
+    assert "You decided 1 of 5. 4 still to decide." in said and "You decided All 1 Evidence found 0 Partly found 1 Not found 0 Conflict 0" in said  # by her decision, not the tool's
+    assert "row=demo-q3" in summary.text and "row=demo-q1" not in summary.text
+    assert "You decided Partly found. The tool found not found." in said and "Change it to" in said and 'id="accept"' not in summary.text
+
+
+def test_a_link_to_a_row_opens_the_part_that_row_is_in(client):
+    client.post(f"/reviews/{FORM_ID}/rows/demo-q1/decision", data={"verdict": "met"})
+    decided = client.get(f"/reviews/{FORM_ID}?filter=all&row=demo-q1").text
+    assert 'class="stage on" href="?view=summary"' in decided and "You decided" in decided
+    waiting = client.get(f"/reviews/{FORM_ID}?filter=all&row=demo-q2").text
+    assert 'class="stage on" href="?view=decide"' in waiting and 'id="accept"' in waiting
+
+
+def test_deciding_stays_in_one_kind_while_it_lasts_and_ends_in_the_summary(client):
+    rows = [f"demo-q{n}" for n in range(1, 6)]
+    kept = client.post(f"/reviews/{FORM_ID}/rows/demo-q4/decision", data={"verdict": "conflict", "filter": "conflict"})
+    assert kept.headers["location"].endswith("?filter=all&row=demo-q5")  # no other conflict is left, so on to the next row of any kind
+    changed = client.post(f"/reviews/{FORM_ID}/rows/demo-q4/decision", data={"verdict": "partial", "view": "summary"})
+    assert changed.headers["location"].endswith("?row=demo-q4")  # a decision changed in the summary stays in view
+    for row in rows[:3] + rows[4:]:
+        last = client.post(f"/reviews/{FORM_ID}/rows/{row}/decision", data={"verdict": "not_found"})
+    assert last.headers["location"].endswith("?view=summary")  # nothing is left to decide
+    assert 'class="stage on" href="?view=summary"' in client.get(f"/reviews/{FORM_ID}").text  # and that is where the review now opens
+    assert "Every row is decided." in client.get(f"/reviews/{FORM_ID}?view=decide").text
