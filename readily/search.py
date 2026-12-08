@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
+from collections import Counter
+from collections.abc import Collection, Iterable
 from typing import Protocol
 
-from readily.domain import Passage
+from readily.domain import Document, Passage
 from readily.store import Store
 
 _STOPWORDS = frozenset(
@@ -46,6 +47,39 @@ class KeywordRetriever:
         document = self._store.document(document_id)
         programs = document.policy.programs if document and document.policy else frozenset()
         return not programs or bool(programs & self._programs)
+
+
+class PinnedPolicies:
+    """The policies the analyst expects the answers in.
+
+    They are read whole for every requirement, so a sentence two pages on, or one that search
+    would have missed, is still in front of the model. A pin names a policy by its number, so it
+    always resolves to the current revision and never to a retired one.
+    """
+
+    def __init__(self, store: Store, numbers: Collection[str]):
+        self._store = store
+        self._numbers = tuple(dict.fromkeys(numbers))
+
+    def documents(self) -> list[Document]:
+        found = (self._store.current_revision(number) for number in self._numbers)
+        return [document for document in found if document]
+
+    def passages(self) -> list[Passage]:
+        """Every searchable passage of the pinned policies, in reading order."""
+        return [passage for document in self.documents() for passage in self._store.passages_of(document.id)]
+
+    def missing(self) -> list[str]:
+        """Pinned numbers the library does not hold."""
+        return [number for number in self._numbers if self._store.current_revision(number) is None]
+
+
+def likely_policies(texts: Iterable[str], retriever: Retriever, per_text: int = 4) -> Counter[str]:
+    """For each policy document, how many of `texts` it turns up for. Plain search, no model."""
+    votes: Counter[str] = Counter()
+    for text in texts:
+        votes.update({passage.document_id for passage in retriever.search(text, per_text)})
+    return votes
 
 
 class Glossary:

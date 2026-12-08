@@ -12,11 +12,14 @@ from readily.demo import FORM_ID, seed
 class FailingReview:
     """Stands in for the reviewer when the model is down."""
 
+    def __init__(self, document_id: str):
+        self.document_id = document_id
+
     def finding_for(self, requirement):
         raise RuntimeError("model down")
 
 
-def _no_key():
+def _no_key(document_id: str):
     raise RuntimeError(NO_KEY)
 
 
@@ -29,6 +32,7 @@ def client(store, library, tmp_path) -> TestClient:
 def test_home_lists_the_library_and_the_review(client):
     page = client.get("/").text
     assert "2 loaded · 2 apply to Medi-Cal" in page
+    assert "<title>Readily · Every answer, proven on the page</title>" in page
     assert "Demo hospice form (APL 99-001)" in page and "5 rows · 0 decided" in page
 
 
@@ -100,3 +104,19 @@ def test_a_policy_shows_its_pages_and_what_is_searched(client):
     assert 'href="#page-1"' in page and 'href="#page-2"' in page  # the searched sections, by page
     assert 'id="page-2"' in page and "seven (7) calendar days" in page
     assert client.get("/policies/demo-form").status_code == 404  # a form is not a policy
+
+
+def test_the_pin_step_suggests_the_policy_most_questions_point_at(client):
+    page = client.get(f"/reviews/{FORM_ID}/pins").text
+    assert "Which policy do you expect the answers in?" in page
+    assert 'value="EX.100"' in page and "of 5" in page
+
+
+def test_a_pinned_policy_is_saved_and_shown_and_an_unknown_one_is_refused(client, store):
+    refused = client.post(f"/reviews/{FORM_ID}/pins", data={"numbers": "EX.100", "more": "ZZ.999"})
+    assert refused.headers["location"].startswith(f"/reviews/{FORM_ID}/pins?note=")
+    assert store.pins(FORM_ID) == []  # nothing changed
+
+    client.post(f"/reviews/{FORM_ID}/pins", data={"numbers": "EX.100", "more": "EX.200, EX.200"})
+    assert store.pins(FORM_ID) == ["EX.100", "EX.200"]
+    assert "Read in full: EX.100, EX.200" in client.get(f"/reviews/{FORM_ID}").text

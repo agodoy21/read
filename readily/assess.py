@@ -1,7 +1,7 @@
 """Judge one requirement against the policies.
 
 Three steps. The model splits the requirement into claims. Each claim is searched for
-separately, so every claim gets its own best passages. The model then offers a quote for
+separately, so every claim gets its own best passages; pinned policies are added whole. The model then offers a quote for
 each claim; code checks the quotes and counts what survived. The model never names a verdict.
 """
 
@@ -47,6 +47,7 @@ class Assessor:
         glossary: Glossary,
         per_claim: int = 4,
         max_passages: int = 16,
+        pinned: Sequence[Passage] = (),
     ):
         self._retriever = retriever
         self._model = model
@@ -54,13 +55,15 @@ class Assessor:
         self._glossary = glossary
         self._per_claim = per_claim
         self._max_passages = max_passages
+        self._pinned = tuple(pinned)  # read whole for every requirement; see PinnedPolicies
 
     def assess(self, requirement: Requirement) -> Finding:
         texts = self._model.ask(prompts.split(requirement), DraftClaims).claims
         if not texts:
             raise ValueError(f"requirement {requirement.id}: the model returned no claims")
 
-        passages = self._passages_for([requirement.text, *texts])
+        searched = self._passages_for([requirement.text, *texts])
+        passages = [*self._pinned, *(p for p in searched if p not in self._pinned)]
         draft = self._model.ask(prompts.assess(requirement, texts, passages), Draft)
         # A claim the model did not answer is simply unproven: that can lower a verdict, never raise one.
         answers = {answer.claim: answer for answer in draft.claims}
@@ -76,7 +79,7 @@ class Assessor:
             verdict=settle(claims),
             claims=claims,
             rationale=draft.rationale,
-            near_misses=() if fully_proven else tuple(_cite(p) for p in passages[:3]),
+            near_misses=() if fully_proven else tuple(_cite(p) for p in searched[:3]),
             term_questions=draft.term_questions,
             produced_by=f"{self._model.name} / prompts {prompts.VERSION}",
         )

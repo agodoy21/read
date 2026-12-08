@@ -6,7 +6,7 @@ from conftest import FakeModel, policy
 from readily.assess import Assessor, Draft, DraftClaim, DraftClaims, settle
 from readily.domain import Citation, Claim, Decision, Document, Requirement, Verdict
 from readily.review import ComplianceReview
-from readily.search import Glossary, KeywordRetriever
+from readily.search import Glossary, KeywordRetriever, PinnedPolicies, likely_policies
 from readily.sources import Extraction, SectionResult
 from readily.verify import QuoteVerifier
 
@@ -194,3 +194,41 @@ def test_decisions_are_appended_and_the_last_is_in_force(store):
     decide(store, Verdict.NOT_FOUND)
     decide(store, Verdict.MET)
     assert [d.verdict for d in store.decisions(REQUIREMENT.id)] == [Verdict.NOT_FOUND, Verdict.MET]
+
+
+# Pinned policies
+
+UNRELATED = Requirement("req-9", "Does the P&P describe zebra crossings?", "plan", Citation("form", 1, "q"))
+
+
+def test_a_pinned_policy_is_read_whole_even_when_search_finds_nothing(store, hospice):
+    def prompt_with(pinned):
+        model = FakeModel(DraftClaims(("Zebra crossings are described",)), Draft((DraftClaim(1),)))
+        Assessor(KeywordRetriever(store), model, QuoteVerifier(store.document), Glossary(store), pinned=pinned).assess(UNRELATED)
+        return model.prompts[1]
+
+    assert "remain enrolled" not in prompt_with(())
+    assert "remain enrolled" in prompt_with(PinnedPolicies(store, ["GG.1503"]).passages())
+
+
+def test_a_pinned_passage_is_not_shown_twice_when_search_finds_it_too(store, hospice):
+    model = FakeModel(DraftClaims(("Hospice within 24 hours",)), Draft((DraftClaim(1),)))
+    pinned = PinnedPolicies(store, ["GG.1503"]).passages()
+    Assessor(KeywordRetriever(store), model, QuoteVerifier(store.document), Glossary(store), pinned=pinned).assess(REQUIREMENT)
+    assert model.prompts[1].count("within 24 hours of the request") == 1
+
+
+def test_a_pin_follows_the_policy_to_its_current_revision(store, library, hospice):
+    pins = PinnedPolicies(store, ["GG.1503", "ZZ.999", "GG.1503"])
+    assert pins.missing() == ["ZZ.999"]
+    assert {p.document_id for p in pins.passages()} == {hospice.id}
+
+    revised = policy("GG.1503", "II. POLICY\n\nA. Rewritten.", revised=date(2025, 1, 1))
+    library.add(revised)
+    assert {p.document_id for p in pins.passages()} == {revised.id}  # never the retired revision
+
+
+def test_the_likely_policy_is_the_one_most_questions_turn_up(store, library, hospice):
+    library.add(policy("AA.1000", "II. POLICY\n\nA. The plan keeps records of board meetings."))
+    votes = likely_policies(["hospice election", "hospice within 24 hours", "board meetings"], KeywordRetriever(store))
+    assert votes.most_common(1) == [(hospice.id, 2)]

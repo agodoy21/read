@@ -11,7 +11,7 @@ It is built for someone who would rather be slow than wrong: **the tool never st
 | Status | Working prototype. The form check runs end to end from the command line and the web pages. Guide extraction runs from the command line |
 | Stack | Python 3.12, `uv`, SQLite, FastAPI with server-rendered pages. No front-end build |
 | Model | One language model behind a single interface, used to split requirements and to propose quotes. It never names a verdict |
-| Tests | 60, none of which calls a real model |
+| Tests | 66, none of which calls a real model |
 
 ---
 
@@ -64,6 +64,8 @@ flowchart LR
 1. **Requirements.** A form is parsed in code, one requirement per question. A Guide is read section by section by the model, and every section must come back with its obligations or with a reason it has none.
 2. **Claims.** A requirement is split into the separate points a policy would have to state. A compound question is met only if every point is.
 3. **Search.** Each claim is searched for in its own right, across the current revision of every policy that applies to Medi-Cal. Only the PURPOSE, POLICY and PROCEDURE sections are searched; a glossary mentions a topic without committing to anything.
+
+   **Pinned policies.** The analyst can name the policy she expects the answers in. A pinned policy is read in full for every question, ahead of what search finds elsewhere, so a sentence two pages on, or one written in different words, is still in front of the model. The tool suggests the policy most questions point at, by plain search.
 4. **Quotes.** The model may offer one quote per claim, and one conflicting quote.
 5. **Proof.** Code looks for each quote on the cited page, ignoring the line breaks and split words that PDF extraction leaves behind. A quote that is not there is discarded.
 6. **Verdict.** Counting, not opinion:
@@ -116,10 +118,10 @@ A policy is recognised by its header (number, title, revised date, the programs 
 **3. Check a form.** Drop it on the Home page, or:
 
 ```bash
-uv run python -m readily check "data/forms/Regulatory Questionnaire.pdf" --only Q1,Q2,Q3
+uv run python -m readily check "data/forms/Regulatory Questionnaire.pdf" --only Q1,Q2,Q3 --pin GG.1503
 ```
 
-Without `--only`, every question runs. Expect about 11 seconds a question.
+Without `--only`, every question runs. `--pin` reads those policies in full for every question; on the web pages the same choice is one question asked before the run starts. Expect about 11 seconds a question without a pin, and more with one, since the whole policy is sent each time.
 
 > If your shell sets `ANTHROPIC_BASE_URL`, API calls are redirected. Unset it before running.
 
@@ -153,7 +155,7 @@ All take `--db <file>` (default `readily.sqlite`).
 | `load <folder>` | Adds a folder of policies to the library | No |
 | `search "<words>"` | Searches current policies | No |
 | `form <pdf>` | Lists the questions in a Submission Review Form | No |
-| `check <pdf> [--only Q1,Q2]` | Answers a form's questions from the policies | Yes |
+| `check <pdf> [--only Q1,Q2] [--pin GG.1503]` | Answers a form's questions from the policies | Yes |
 | `guide <pdf> [--workers 4]` | Lists the obligations in a Policy Guide | Yes |
 | `demo` | Adds an invented library and review | No |
 | `serve [--port 8787]` | Opens the web pages | Only to run a review |
@@ -176,7 +178,7 @@ readily/
   library.py    which revision of each policy is current
   store.py      SQLite. The only file with SQL
   verify.py     QuoteVerifier: proves a quote is on its page. No model
-  search.py     KeywordRetriever (full-text search) and Glossary
+  search.py     KeywordRetriever (full-text search), PinnedPolicies and Glossary
   sources.py    QuestionnaireParser, GuideExtractor, and the check for uncovered "must" sentences
   assess.py     Assessor: one requirement to one Finding
   review.py     ComplianceReview: runs a document, reusing decided findings when that is safe
@@ -194,7 +196,7 @@ tests/
 - **The model never names a verdict.** It offers quotes; code proves them and counts.
 - **A quote not on the page is discarded.** A claim the model skips is unproven.
 - **Nothing is skipped silently.** A Guide section returns obligations or a reason. Every "must", "shall" or "required" sentence must fall inside an extracted obligation or appear on an "unclaimed" list, and that check uses no model.
-- **Never cite a retired policy.** A policy number names the policy; the file hash names one revision. Only the latest revision is searched, and old ones are kept so past citations still open.
+- **Never cite a retired policy.** A policy number names the policy; the file hash names one revision. Only the latest revision is searched, and old ones are kept so past citations still open. A pin names a policy by number, so it follows the policy to its current revision.
 - **Decisions are history.** Each one is appended. A decided row is reused only while the requirement text is unchanged and every revision it cites is still current; a decided "not found" is reused only while the whole library is unchanged.
 - **Findings say what produced them:** the model's name and a hash of the prompt files.
 
@@ -208,7 +210,7 @@ Documents and requirements are identified by content hashes. "Has this changed?"
 uv run pytest
 ```
 
-60 tests pass; one more runs on a real form and is skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
+66 tests pass; one more runs on a real form and is skipped when `data/` is absent. No test calls a real model: the model sits behind an interface and a fake stands in.
 
 The tests that matter most:
 
@@ -260,7 +262,7 @@ Measured on one sample library and one form, on 7 Dec 2026. These are small samp
 
 In order of value to the analyst:
 
-1. Read the policy she expects in full for every question, and search the rest.
+1. Measure what pinning changes on a labelled set, and cache the pinned text so it costs less per question.
 2. For each unproven claim, show the closest statement the policy does make and why it falls short.
 3. Load the cited letter, and give the model the referenced page with each question.
 4. Check Guide obligations against the policies, starting with sections marked as updated.

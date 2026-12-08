@@ -26,7 +26,7 @@ from readily.ingest import POLICY_SECTIONS, PdfLoader, Sectioner
 from readily.library import Library
 from readily.model import ClaudeModel
 from readily.review import ComplianceReview
-from readily.search import Glossary, KeywordRetriever
+from readily.search import Glossary, KeywordRetriever, PinnedPolicies
 from readily.sources import NOT_READ, TABLE, UNVERIFIED, GuideExtractor, QuestionnaireParser
 from readily.store import Store
 from readily.verify import QuoteVerifier
@@ -42,6 +42,7 @@ def main() -> None:
     check_command = commands.add_parser("check", help="answer a form's questions from the policies (uses the model)")
     check_command.add_argument("pdf", type=Path)
     check_command.add_argument("--only", help="comma-separated question labels, such as Q10,Q31")
+    check_command.add_argument("--pin", help="comma-separated policy numbers to read in full for every question")
     guide_command = commands.add_parser("guide", help="list the obligations in a policy guide (uses the model)")
     guide_command.add_argument("pdf", type=Path)
     guide_command.add_argument("--workers", type=int, default=4, help="passages read at once")
@@ -63,7 +64,7 @@ def main() -> None:
     elif args.command == "guide":
         guide(args.pdf, args.workers, store)
     elif args.command == "check":
-        check(args.pdf, set(args.only.split(",")) if args.only else None, store)
+        check(args.pdf, set(args.only.split(",")) if args.only else None, args.pin.split(",") if args.pin else [], store)
     elif args.command == "demo":
         from readily.demo import seed
 
@@ -78,12 +79,20 @@ def main() -> None:
         uvicorn.run(create_app(store), host="127.0.0.1", port=args.port)
 
 
-def check(pdf: Path, only: set[str] | None, store: Store) -> None:
+def check(pdf: Path, only: set[str] | None, pins: list[str], store: Store) -> None:
     load_env_file(Path(".env"))
     form = PdfLoader().load(pdf)
     store.save_document(form)
     library = Library(store, Sectioner(keep=POLICY_SECTIONS))
-    assessor = Assessor(KeywordRetriever(store), ClaudeModel(), QuoteVerifier(store.document), Glossary(store))
+    pinned = PinnedPolicies(store, pins)
+    for number in pinned.missing():
+        print(f"not in the library, so not pinned: {number}")
+    passages = pinned.passages()
+    if passages:
+        print(f"reading in full: {', '.join(d.policy.number for d in pinned.documents())} ({len(passages)} passages)")
+    assessor = Assessor(
+        KeywordRetriever(store), ClaudeModel(), QuoteVerifier(store.document), Glossary(store), pinned=passages
+    )
     review = ComplianceReview(QuestionnaireParser(), assessor, store, library)
     for requirement, finding in review.run(form, only):
         print(f"\n{requirement.label}  {finding.verdict.value.upper()}  {requirement.text[:120]}")

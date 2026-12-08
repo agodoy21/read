@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS findings (
 CREATE TABLE IF NOT EXISTS decisions (
     id INTEGER PRIMARY KEY AUTOINCREMENT, requirement_id TEXT NOT NULL, body TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS pins (document_id TEXT NOT NULL, policy_number TEXT NOT NULL, PRIMARY KEY (document_id, policy_number));
 CREATE TABLE IF NOT EXISTS terms (term TEXT NOT NULL, equivalent TEXT NOT NULL, PRIMARY KEY (term, equivalent));
 """
 
@@ -144,6 +145,18 @@ class Store:
         """Oldest first; the last one is in force."""
         rows = self._db.execute("SELECT body FROM decisions WHERE requirement_id = ? ORDER BY id", (requirement_id,))
         return [_load(Decision, body) for (body,) in rows]
+
+    # Pins
+
+    def save_pins(self, document_id: str, numbers: Iterable[str]) -> None:
+        """Replace the policies pinned to a review."""
+        with self._db:
+            self._db.execute("DELETE FROM pins WHERE document_id = ?", (document_id,))
+            self._db.executemany("INSERT OR IGNORE INTO pins VALUES (?, ?)", [(document_id, n) for n in numbers])
+
+    def pins(self, document_id: str) -> list[str]:
+        rows = self._db.execute("SELECT policy_number FROM pins WHERE document_id = ? ORDER BY rowid", (document_id,))
+        return [number for (number,) in rows]
 
     # Terms
 

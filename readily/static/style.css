@@ -174,3 +174,10 @@ input[type="search"] { width: min(320px, 100%); }
 .sheet { scroll-margin-top: 16px; transition: border-color var(--ease); }
 .sheet:target { border-color: var(--obsidian); }
 @media (max-width: 820px) { .policy-row { grid-template-columns: 90px minmax(0, 1fr) 48px; } .policy-row > :nth-child(3), .policy-row > :nth-child(4) { display: none; } }
+
+/* Pin a policy */
+.pick { cursor: pointer; }
+.pick:hover { background: color-mix(in srgb, var(--mint) 22%, var(--cloud)); }
+.pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--obsidian); }
+.card-foot { display: flex; gap: 10px; padding: 16px 24px; border-top: 1px solid var(--line); background: var(--wash); }
+.card-foot input { flex: 1; }

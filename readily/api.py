@@ -29,7 +29,7 @@ from readily.ingest import POLICY_SECTIONS, PdfLoader, Sectioner
 from readily.library import Library
 from readily.model import ClaudeModel
 from readily.review import ComplianceReview
-from readily.search import Glossary, KeywordRetriever
+from readily.search import Glossary, KeywordRetriever, PinnedPolicies, likely_policies
 from readily.sources import Extraction, QuestionnaireParser
 from readily.store import Store
 from readily.verify import QuoteVerifier
@@ -88,7 +88,7 @@ class Row:
 class Runs:
     """Reviews being assessed in the background, and the rows that failed."""
 
-    def __init__(self, store: Store, review: Callable[[], ComplianceReview]):
+    def __init__(self, store: Store, review: Callable[[str], ComplianceReview]):
         self._store = store
         self._review = review
         self._running: set[str] = set()
@@ -100,7 +100,7 @@ class Runs:
         if document_id in self._running:
             return
         try:
-            review = self._review()
+            review = self._review(document_id)
         except RuntimeError as error:
             self._blocked[document_id] = str(error)
             return
@@ -131,23 +131,26 @@ class Runs:
             self._running.discard(document_id)
 
 
-def form_review(store: Store, library: Library) -> ComplianceReview:
-    """The reviewer for a Submission Review Form, with the real model."""
+def form_review(store: Store, library: Library, document_id: str) -> ComplianceReview:
+    """The reviewer for one Submission Review Form, with the real model and that review's pinned policies."""
     if not os.environ.get("ANTHROPIC_API_KEY"):
         raise RuntimeError(NO_KEY)
-    assessor = Assessor(KeywordRetriever(store), ClaudeModel(), QuoteVerifier(store.document), Glossary(store))
+    pinned = PinnedPolicies(store, store.pins(document_id)).passages()
+    assessor = Assessor(
+        KeywordRetriever(store), ClaudeModel(), QuoteVerifier(store.document), Glossary(store), pinned=pinned
+    )
     return ComplianceReview(QuestionnaireParser(), assessor, store, library)
 
 
 def create_app(
-    store: Store, data: Path = Path("data"), review: Callable[[], ComplianceReview] | None = None
+    store: Store, data: Path = Path("data"), review: Callable[[str], ComplianceReview] | None = None
 ) -> FastAPI:
-    app = FastAPI(title="Readily")
+    app = FastAPI(title="Readily · Every answer, proven on the page")
     here = Path(__file__).parent
     app.mount("/static", StaticFiles(directory=here / "static"), name="static")
     pages = Jinja2Templates(directory=here / "templates")
     library = Library(store, Sectioner(keep=POLICY_SECTIONS))
-    runs = Runs(store, review or (lambda: form_review(store, library)))
+    runs = Runs(store, review or (lambda document_id: form_review(store, library, document_id)))
     pages.env.globals["cite"] = lambda citation: cite(store, citation)
     pages.env.globals["asset"] = lambda name: asset(here / "static", name)
 
@@ -214,8 +217,37 @@ def create_app(
             return back_home(f"{document.name}: no questions found. Only Submission Review Forms are read here for now.")
         store.save_document(document)
         store.save_extraction(document.id, extraction)
-        runs.start(document.id)
-        return RedirectResponse(f"/reviews/{document.id}", 303)
+        return RedirectResponse(f"/reviews/{document.id}/pins", 303)  # one question before the run starts
+
+    @app.get("/reviews/{document_id}/pins")
+    def pins_page(request: Request, document_id: str, note: str = ""):
+        rows = rows_of(document_id)
+        votes = likely_policies((r.requirement.text for r in rows), KeywordRetriever(store))
+        suggestions = [(store.document(d).policy, count) for d, count in votes.most_common(3)]
+        started = any(r.finding for r in rows) or bool(store.pins(document_id))
+        # Before she has chosen, tick the policy most questions point at, if at least half do.
+        lead = [policy.number for policy, count in suggestions[:1] if count * 2 >= len(rows)]
+        pinned = store.pins(document_id) if started else lead
+        return pages.TemplateResponse(request, "pins.html", {
+            "document": store.document(document_id),
+            "note": note,
+            "suggestions": suggestions,
+            "pinned": pinned,
+            "extra": ", ".join(n for n in pinned if n not in {policy.number for policy, _ in suggestions}),
+            "total": len(rows),
+            "started": started,
+        })
+
+    @app.post("/reviews/{document_id}/pins")
+    def save_pins(document_id: str, numbers: list[str] = Form([]), more: str = Form("")):
+        wanted = [*numbers, *(n.strip() for n in more.split(",") if n.strip())]
+        missing = PinnedPolicies(store, wanted).missing()
+        if missing:
+            note = url_quote(f"Not in the library: {', '.join(missing)}. Nothing was changed.")
+            return RedirectResponse(f"/reviews/{document_id}/pins?note={note}", 303)
+        store.save_pins(document_id, dict.fromkeys(wanted))
+        runs.start(document_id)
+        return RedirectResponse(f"/reviews/{document_id}", 303)
 
     @app.get("/reviews/{document_id}")
     def review_page(request: Request, document_id: str, filter: str = "todo", row: str = ""):
@@ -238,6 +270,7 @@ def create_app(
             "running": runs.running(document_id),
             "blocked": runs.blocked(document_id),
             "notice": predates_notice(store, rows),
+            "pinned": [d.policy.number for d in PinnedPolicies(store, store.pins(document_id)).documents()],
             "verdicts": LABELS,
         })
 

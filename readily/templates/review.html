@@ -4,7 +4,8 @@
 {% block body_class %}wide{% endblock %}
 {% block icon %}{{ icon('review') }}{% endblock %}
 {% block heading %}{{ document.name }}{% endblock %}
-{% block sub %}<span class="progress">{{ read }} of {{ total }} read{% if running %} · working…{% endif %}</span>{% endblock %}
+{% block sub %}<span class="progress">{{ read }} of {{ total }} read{% if running %} · working…{% endif %}</span> ·
+  <a href="/reviews/{{ document.id }}/pins">{% if pinned %}Read in full: {{ pinned|join(', ') }}{% else %}No policy pinned{% endif %}</a>{% endblock %}
 {% block actions %}
   {% if not running and read < total %}
   <form method="post" action="/reviews/{{ document.id }}/run"><button class="primary">Run {{ total - read }} unassessed</button></form>
